@@ -380,7 +380,9 @@ export function CollectorPanel({
         schema_version: 2,
         dataset_kind: kind,
         source: sourceId || source?.source || "",
-        granularity: period,
+        // Factor drafts must store the displayed/executable daily period, even
+        // when this form still remembers a prior minute-bar selection.
+        granularity: kind === "factors" ? "1d" : period,
         first: first || null,
         last: last || null,
         instruments,
