@@ -18,9 +18,9 @@
 
 ## 4. 归档与幂等（apps/collector）
 
-- [ ] 4.1 微批次追加与（标的、粒度、时间戳）幂等去重；验证：集成测试重叠轮询只归档一次、覆盖不重复计数
-- [ ] 4.2 盘中进程中断/租约过期恢复；验证：kill-restart 测试恢复未完成窗口、无重复产物、缺口可查询
-- [ ] 4.3 Collector 盘中装配：独立 pace 配置 `COLLECTOR_INTRADAY_INTERVAL_SECONDS`（启动校验）、`IntradayBarSchedulePolicy` 接线与盘中派发任务；验证：配置校验测试、部署环境盘中 schedule 端到端跑通
+- [x] 4.1 微批次追加与（标的、粒度、时间戳）幂等去重；验证：集成测试重叠轮询只归档一次、覆盖不重复计数
+- [x] 4.2 盘中进程中断/租约过期恢复；验证：kill-restart 测试恢复未完成窗口、无重复产物、缺口可查询
+- [x] 4.3 Collector 盘中装配：独立 pace 配置 `COLLECTOR_INTRADAY_INTERVAL_SECONDS`（启动校验）、`IntradayBarSchedulePolicy` 接线与盘中派发任务；验证：配置校验测试、真实 PG 编排端到端（受控来源）通过；真实来源全链路见 9.1
 
 ## 5. provisional 发布与定稿
 

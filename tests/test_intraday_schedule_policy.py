@@ -132,6 +132,28 @@ def test_daily_policy_still_rejects_intraday_draft():
         )
 
 
+def test_composite_routes_by_cadence():
+    from test_schedule_policy import PublicationFixture
+
+    from qtrade_data_core.schedule_policy import CompositeSchedulePolicy, DailyPriceSchedulePolicy
+
+    now = datetime(2026, 10, 9, 10, 5, tzinfo=ZONE)
+    intraday = IntradayBarSchedulePolicy(SessionFixture())
+    composite = CompositeSchedulePolicy(DailyPriceSchedulePolicy(PublicationFixture()), intraday)
+    assert composite.validate(intraday_draft(), now) == DEFAULT_LAG
+    blocked = CompositeSchedulePolicy(
+        DailyPriceSchedulePolicy(PublicationFixture()),
+        IntradayBarSchedulePolicy(SessionFixture(lag=None)),
+    )
+    with pytest.raises(DataFailure, match="unverified"):
+        blocked.validate(intraday_draft(), now)
+    daily_composite = CompositeSchedulePolicy(
+        DailyPriceSchedulePolicy(PublicationFixture()), intraday
+    )
+    window = daily_composite.validate(draft(), datetime(2026, 10, 9, 17, 15, tzinfo=ZONE))
+    assert window.expected_available_at is not None
+
+
 def test_budget_estimate_matches_pool_times_windows():
     assert intraday_daily_requests(100, "5m", SESSIONS) == 4800
     assert intraday_daily_requests(100, "1m", SESSIONS) == 24000

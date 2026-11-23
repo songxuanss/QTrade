@@ -48,8 +48,13 @@ from qtrade_data_core.research_jobs import ResearchJobsService
 from qtrade_data_core.research_release import ResearchReleaseService
 from qtrade_data_core.research_replay import ResearchReplayService
 from qtrade_data_core.research_worker import ResearchWorker
-from qtrade_data_core.schedule_policy import DailyPriceSchedulePolicy
+from qtrade_data_core.schedule_policy import (
+    CompositeSchedulePolicy,
+    DailyPriceSchedulePolicy,
+    IntradayBarSchedulePolicy,
+)
 from qtrade_data_core.schedule_runner import ScheduleRunner
+from qtrade_data_core.schedules import ScheduleLease
 from qtrade_data_core.usage import UsagePolicy
 from qtrade_data_core.usage_execution import UsageGate, usage_scope
 from qtrade_data_files.archive import FileCollectionArchive
@@ -82,7 +87,7 @@ from qtrade_data_postgres.usage import PostgresUsageLedger
 
 from .collection_replay_routes import limits as collection_replay_limits
 from .collection_replay_routes import register_collection_replay_routes
-from .config import configuration
+from .config import configuration, intraday_runtime
 from .diagnostics import configure_logging
 from .freshness_routes import register_freshness_routes
 from .replay_routes import register_replay_routes, replay_limits
@@ -152,17 +157,36 @@ def create_app() -> FastAPI:
         ),
     )
     schedules = PostgresSchedules(config["DATA_COLLECTION_DATABASE_URL"])
-    scheduler = ScheduleRunner(
-        auth,
-        schedules,
-        DailyPriceSchedulePolicy(provider),
-        lambda lease, run: CollectionService(
+    intraday_interval, intraday_lag = intraday_runtime(config)
+    intraday_provider = MaiRuiCollection(
+        config.get("MAIRUI_LICENCE"),
+        pro=config.get("COLLECTOR_MAIRUI_PRO_ENABLED") == "true",
+        cache=Path(config.get("COLLECTOR_ARCHIVE_ROOT", "/data/archives")) / "provider-cache",
+        pace=lambda: repository.pace("mairui", intraday_interval),
+        usage=usage,
+        request_timeout_seconds=float(config.get("COLLECTOR_REQUEST_TIMEOUT_SECONDS", "90")),
+        partition_max_days=int(config.get("COLLECTOR_MAIRUI_PARTITION_MAX_DAYS", "0")),
+        intraday_lag=intraday_lag,
+    )
+
+    def scheduled_service(lease: ScheduleLease, run: UUID) -> CollectionService:
+        chosen = intraday_provider if lease.record.draft.cadence == "intraday" else provider
+        return CollectionService(
             auth,
             PostgresScheduledJobs(config["DATA_COLLECTION_DATABASE_URL"], lease, run),
             archive,
-            (provider,),
+            (chosen,),
             service.plan_guard,
+        )
+
+    scheduler = ScheduleRunner(
+        auth,
+        schedules,
+        CompositeSchedulePolicy(
+            DailyPriceSchedulePolicy(provider),
+            IntradayBarSchedulePolicy(intraday_provider),
         ),
+        scheduled_service,
     )
     scheduler_interval = float(config.get("COLLECTOR_SCHEDULER_INTERVAL_SECONDS", "2"))
     if not 1 <= scheduler_interval <= 60:

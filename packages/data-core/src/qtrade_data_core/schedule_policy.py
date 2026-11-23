@@ -207,3 +207,25 @@ class IntradayBarSchedulePolicy:
             policy_version="intraday-bar-completed.v1",
             basis=lag.basis,
         )
+
+
+class CompositeSchedulePolicy:
+    """Route by operator cadence; daily and intraday lanes keep own eligibility."""
+
+    def __init__(self, daily: DailyPriceSchedulePolicy, intraday: IntradayBarSchedulePolicy):
+        self.daily, self.intraday = daily, intraday
+
+    def _for(
+        self, draft: CollectionScheduleDraft
+    ) -> DailyPriceSchedulePolicy | IntradayBarSchedulePolicy:
+        return self.intraday if draft.cadence == "intraday" else self.daily
+
+    def validate(
+        self, draft: CollectionScheduleDraft, now: datetime
+    ) -> DefaultRange | CompletedBarLag:
+        return self._for(draft).validate(draft, now)
+
+    def prepare(
+        self, draft: CollectionScheduleDraft, run: UUID, due: datetime, now: datetime
+    ) -> ScheduleDispatchDecision | None:
+        return self._for(draft).prepare(draft, run, due, now)

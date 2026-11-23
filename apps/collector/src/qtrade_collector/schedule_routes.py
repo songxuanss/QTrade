@@ -14,10 +14,11 @@ from qtrade_data_contracts.schedules import (
     CollectionScheduleControl,
     CollectionScheduleDraft,
     CollectionScheduleRecord,
+    MarketScheduleSelection,
 )
 from qtrade_data_core.collection import CollectionService
 from qtrade_data_core.ports import DataFailure
-from qtrade_data_core.schedule_policy import DailyPriceSchedulePolicy
+from qtrade_data_core.schedule_policy import CompositeSchedulePolicy, DailyPriceSchedulePolicy
 from qtrade_data_core.schedule_runner import ScheduleRunner
 from qtrade_data_core.usage_execution import usage_scope
 
@@ -40,7 +41,14 @@ def register_schedule_routes(app: FastAPI, subject: Callable[..., object]) -> No
         if len(draft.selection.instrument_ids) > service.plan_guard.max_instruments:
             raise DataFailure("invalid_input")
         dataset = next((d for d in service.catalog() if d.source == draft.selection.source), None)
-        if dataset is None or dataset.dataset_kind != "bars" or "1d" not in dataset.periods:
+        if dataset is None or dataset.dataset_kind != "bars":
+            raise DataFailure("unsupported")
+        if draft.cadence == "intraday":
+            if not isinstance(draft.selection, MarketScheduleSelection) or (
+                draft.selection.granularity not in dataset.periods
+            ):
+                raise DataFailure("unsupported")
+        elif "1d" not in dataset.periods:
             raise DataFailure("unsupported")
         if not dataset.configured:
             raise DataFailure("unavailable")
@@ -49,7 +57,12 @@ def register_schedule_routes(app: FastAPI, subject: Callable[..., object]) -> No
             if kind not in dataset.instrument_kinds or market not in dataset.markets:
                 raise DataFailure("unsupported")
         policy = runner().policy
-        if not isinstance(policy, DailyPriceSchedulePolicy):
+        if isinstance(policy, CompositeSchedulePolicy):
+            pass
+        elif isinstance(policy, DailyPriceSchedulePolicy):
+            if draft.cadence == "intraday":
+                raise DataFailure("unsupported")
+        else:
             raise DataFailure("unsupported")
         with usage_scope(draft.actor_id, draft.scope_id):
             policy.validate(draft, datetime.now(UTC))
