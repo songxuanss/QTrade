@@ -11,6 +11,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
 
 from qtrade_api.collector_collection_replay import register_collection_replay_bridge
 from qtrade_api.collector_freshness import register_freshness_bridge
+from qtrade_api.collector_intraday import register_intraday_bridge
 from qtrade_api.collector_replay import register_replay_bridge
 from qtrade_api.collector_research_queries import register_research_query_bridge
 from qtrade_api.collector_schedules import register_schedule_bridge
@@ -195,6 +196,7 @@ def collector_router(
             raise HTTPException(code, detail={"code": error.code}) from None
 
     register_schedule_bridge(router, security, remote, universes)
+    register_intraday_bridge(router, security, remote)
     register_freshness_bridge(router, security, remote)
     register_collection_replay_bridge(router, security, remote)
     register_replay_bridge(router, security, remote)

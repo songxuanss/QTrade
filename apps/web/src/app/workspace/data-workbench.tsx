@@ -14,6 +14,7 @@ import {
 import { ResearchDataPanel } from "../../features/data/research-panel";
 import type { ResearchDataset } from "../../features/data/research-server";
 import { DataWorkbenchViews } from "../../features/data/data-workbench-views";
+import { IntradayPanel } from "../../features/data/intraday-panel";
 import type {
   DataBatch,
   DataIssue,
@@ -720,7 +721,12 @@ export function DataWorkbench({
                 key: "schedules",
                 title: "自动更新",
                 description: "集中管理采集计划、启停状态和下一次执行时间。",
-                content: schedulePanel,
+                content: (
+                  <>
+                    {schedulePanel}
+                    <IntradayPanel />
+                  </>
+                ),
               },
             ]}
           />
