@@ -45,6 +45,7 @@ from qtrade_data_core.freshness_refresh import FreshnessRefresh
 from qtrade_data_core.freshness_store import FreshnessSnapshots
 from qtrade_data_core.freshness_watch import FreshnessWatches, FreshnessWatchRunner
 from qtrade_data_core.intraday_finalization import IntradayFinalizer
+from qtrade_data_core.intraday_freshness import IntradayFreshnessRunner
 from qtrade_data_core.ports import DataFailure
 from qtrade_data_core.research import ResearchService
 from qtrade_data_core.research_acquisition import ResearchAcquisitionEvidence
@@ -79,6 +80,7 @@ from qtrade_data_postgres.freshness import PostgresFreshness
 from qtrade_data_postgres.freshness_delivery import PostgresFreshnessDelivery
 from qtrade_data_postgres.freshness_health import PostgresFreshnessHealth
 from qtrade_data_postgres.freshness_watch import PostgresFreshnessWatches, WatchedFreshness
+from qtrade_data_postgres.intraday_freshness import PostgresIntradayFreshness
 from qtrade_data_postgres.migrate import apply
 from qtrade_data_postgres.research_acquisition import PostgresResearchResponses
 from qtrade_data_postgres.research_publications import (
@@ -207,6 +209,15 @@ def create_app() -> FastAPI:
         raise ValueError("invalid COLLECTOR_RUN_FINALIZER")
     finalizer = IntradayFinalizer(intraday_provider, archive, repository)
     finalization_reports: dict[tuple[str, str, str], Any] = {}
+    intraday_freshness_store = PostgresIntradayFreshness(config["DATA_COLLECTION_DATABASE_URL"])
+    intraday_freshness_runner = IntradayFreshnessRunner(
+        archive, repository, intraday_freshness_store
+    )
+    intraday_freshness_interval = float(
+        config.get("COLLECTOR_INTRADAY_FRESHNESS_INTERVAL_SECONDS", "60")
+    )
+    if not 30 <= intraday_freshness_interval <= 600:
+        raise ValueError("invalid intraday freshness interval")
     scheduler_interval = float(config.get("COLLECTOR_SCHEDULER_INTERVAL_SECONDS", "2"))
     if not 1 <= scheduler_interval <= 60:
         raise ValueError("invalid scheduler interval")
@@ -472,6 +483,61 @@ def create_app() -> FastAPI:
                 )
             await asyncio.sleep(finalize_interval)
 
+    async def check_intraday_freshness() -> None:
+        # Per-granularity freshness from completed-bar coverage; without lag
+        # evidence the intraday lane is blocked and freshness stays unknown.
+        zone = ZoneInfo("Asia/Shanghai")
+        while True:
+            try:
+                lag = intraday_provider.intraday_lag
+                if lag is not None:
+                    now_local = datetime.now(zone)
+                    day = now_local.date()
+                    sessions = await asyncio.to_thread(intraday_provider.sessions, day)
+                    if sessions:
+                        day_start = datetime.combine(day, min(s for s, _ in sessions), zone)
+                        day_end = datetime.combine(day, max(e for _, e in sessions), zone)
+                        records = await asyncio.to_thread(schedules.intraday_enabled)
+                        for record in records:
+                            draft = record.draft
+                            selection = draft.selection
+                            if not isinstance(selection, MarketScheduleSelection):
+                                continue
+                            if selection.granularity not in ("1m", "5m", "15m", "30m", "1h"):
+                                continue
+                            dataset = next(
+                                (d for d in service.catalog() if d.source == selection.source),
+                                None,
+                            )
+                            if dataset is None:
+                                continue
+                            for instrument in selection.instrument_ids:
+                                await asyncio.to_thread(
+                                    partial(
+                                        intraday_freshness_runner.observe,
+                                        scope_id=draft.scope_id,
+                                        actor_id=draft.actor_id,
+                                        source=selection.source,
+                                        instrument_id=instrument,
+                                        granularity=selection.granularity,
+                                        mapping_version=dataset.mapping_version,
+                                        day_start=day_start,
+                                        day_end=day_end,
+                                        lag_seconds=lag.lag_seconds,
+                                        basis=lag.basis,
+                                    )
+                                )
+            except Exception:
+                logger.warning(
+                    "intraday_freshness_deferred",
+                    extra={
+                        "event": "intraday_freshness_deferred",
+                        "stage": "freshness",
+                        "error_code": "unavailable",
+                    },
+                )
+            await asyncio.sleep(intraday_freshness_interval)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         await asyncio.to_thread(apply, config["DATA_COLLECTION_DATABASE_URL"])
@@ -488,8 +554,14 @@ def create_app() -> FastAPI:
         finalizer_task = (
             asyncio.create_task(finalize_intraday()) if finalizer_enabled == "true" else None
         )
+        intraday_freshness_task = asyncio.create_task(check_intraday_freshness())
         logger.info("started", extra={"event": "started", "stage": "startup"})
         yield
+        intraday_freshness_task.cancel()
+        try:
+            await intraday_freshness_task
+        except asyncio.CancelledError:
+            pass
         if finalizer_task:
             finalizer_task.cancel()
             try:
@@ -848,6 +920,41 @@ def create_app() -> FastAPI:
             next_offset=offset + len(page) if offset + len(page) < len(values) else None,
             page_sha256=digest([item.model_dump(mode="json") for item in page]),
         ).model_dump(mode="json")
+
+    class IntradayNoticeClaim(BaseModel):
+        consumer_id: str
+
+    class IntradayNoticeAck(BaseModel):
+        consumer_id: str
+        token: UUID
+
+    @app.get("/v1/intraday/freshness")
+    def intraday_freshness_snapshots(
+        identity: Annotated[tuple[UUID, UUID], Depends(subject)],
+    ) -> list[dict[str, Any]]:
+        _, scope = identity
+        return [s.model_dump(mode="json") for s in intraday_freshness_store.snapshots(scope)]
+
+    @app.post("/v1/intraday/freshness/notices/claim", dependencies=[Depends(authenticated)])
+    def claim_intraday_notices(body: IntradayNoticeClaim) -> list[dict[str, Any]]:
+        now = datetime.now(UTC)
+        leases = []
+        for _ in range(20):
+            lease = intraday_freshness_store.claim_notice(body.consumer_id, now)
+            if lease is None:
+                break
+            leases.append(lease.model_dump(mode="json"))
+        return leases
+
+    @app.post(
+        "/v1/intraday/freshness/notices/{notice_id}/ack", dependencies=[Depends(authenticated)]
+    )
+    def ack_intraday_notice(notice_id: UUID, body: IntradayNoticeAck) -> dict[str, bool]:
+        return {
+            "accepted": intraday_freshness_store.ack_notice(
+                body.consumer_id, notice_id, body.token, datetime.now(UTC)
+            )
+        }
 
     @app.get("/v1/intraday/finalizations", dependencies=[Depends(authenticated)])
     def intraday_finalizations() -> list[dict[str, Any]]:

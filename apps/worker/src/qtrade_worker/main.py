@@ -104,6 +104,7 @@ async def _consume_collector_freshness() -> None:
     while True:
         try:
             await asyncio.to_thread(consumer.consume)
+            await asyncio.to_thread(consumer.consume_intraday)
         except Exception:
             logger.warning("collector freshness inventory temporarily unavailable")
         await asyncio.sleep(3)
