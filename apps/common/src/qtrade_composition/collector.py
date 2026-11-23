@@ -133,6 +133,9 @@ class CollectorImporter:
                     # only finalized artifacts become importable datasets.
                     self.status.record(publication, "provisional")
                 else:
+                    # Finalized artifact awaiting import is an explicit state,
+                    # distinct from collection completion and terminal visibility.
+                    self.status.record(publication, "pending")
                     self.import_publication(access, publication)
                     self.status.record(publication, "visible")
                     count += 1

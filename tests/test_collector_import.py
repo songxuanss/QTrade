@@ -150,6 +150,51 @@ def test_consume_marks_provisional_visible_and_acks_without_import(tmp_path):
     assert consumer.datasets.list(publication.scope_id) == ()
 
 
+def consume_wiring(consumer, access, publication, events, acks):
+    consumer.status = SimpleNamespace(
+        record=lambda pub, state, error=None: events.append((state, error))
+    )
+    consumer.workspaces = SimpleNamespace(access=lambda actor, scope: access)
+    page_request = consumer.client.request
+
+    def request(method, path, **kwargs):
+        if method == "GET" and path == "/v1/deliveries":
+            return [publication.model_dump(mode="json")]
+        if method == "POST":
+            acks.append(path)
+            return {}
+        return page_request(method, path, **kwargs)
+
+    consumer.client = SimpleNamespace(request=request)
+
+
+def test_consume_state_chain_pending_to_visible_and_idempotent(tmp_path):
+    consumer, access, publication = setup(tmp_path)
+    events, acks = [], []
+    consume_wiring(consumer, access, publication, events, acks)
+    assert consumer.consume() == 1
+    assert [state for state, _ in events] == ["pending", "visible"]
+    assert len(acks) == 1
+    assert len(consumer.datasets.list(publication.scope_id)) == 1
+    events.clear()
+    assert consumer.consume() == 1
+    assert len(consumer.datasets.list(publication.scope_id)) == 1
+
+
+def test_consume_failure_records_failed_then_retry_visible(tmp_path):
+    consumer, access, publication = setup(tmp_path, fail_market=True)
+    events, acks = [], []
+    consume_wiring(consumer, access, publication, events, acks)
+    assert consumer.consume() == 0
+    assert ("failed", "unavailable") in events
+    assert acks == []
+    consumer.market = MockMarketData()
+    events.clear()
+    assert consumer.consume() == 1
+    assert [state for state, _ in events] == ["pending", "visible"]
+    assert len(acks) == 1
+
+
 def test_record_identity_range_and_order_validated(tmp_path):
     for update in (
         {"instrument_id": "600519.SH"},
