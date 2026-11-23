@@ -77,6 +77,7 @@ def test_completed_bar_end_respects_measured_lag():
     assert request.end.astimezone(ZONE) == datetime(2026, 10, 9, 10, 0, tzinfo=ZONE)
     assert request.start.astimezone(ZONE) == datetime(2026, 10, 8, 10, 0, tzinfo=ZONE)
     assert request.mode == "missing"
+    assert request.stage == "provisional"
     assert decision.policy_version == "intraday-bar-completed.v1"
     assert decision.basis == "fixture lag evidence"
 

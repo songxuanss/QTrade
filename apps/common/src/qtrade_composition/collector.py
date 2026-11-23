@@ -128,8 +128,14 @@ class CollectorImporter:
                 continue
             try:
                 access.require(Permission.DATA_MANAGE)
-                self.import_publication(access, publication)
-                self.status.record(publication, "visible")
+                if publication.stage == "provisional":
+                    # Intraday observations stay visible as provisional state;
+                    # only finalized artifacts become importable datasets.
+                    self.status.record(publication, "provisional")
+                else:
+                    self.import_publication(access, publication)
+                    self.status.record(publication, "visible")
+                    count += 1
                 self.client.request(
                     "POST",
                     f"/v1/deliveries/{publication.publication_id}/ack",
@@ -137,7 +143,6 @@ class CollectorImporter:
                     scope_id=publication.scope_id,
                     params={"consumer_id": "qtrade-market"},
                 )
-                count += 1
             except (PortError, DataFailure, ValueError) as error:
                 code = (
                     error.code.value
@@ -160,6 +165,8 @@ class CollectorImporter:
     ) -> None:
         access.require(Permission.DATA_MANAGE, object_workspace_id=publication.scope_id)
         if publication.dataset_kind != "bars":
+            raise DataFailure("unsupported")
+        if publication.stage != "finalized":
             raise DataFailure("unsupported")
         fingerprint = digest(publication.model_dump(mode="json"))
         try:

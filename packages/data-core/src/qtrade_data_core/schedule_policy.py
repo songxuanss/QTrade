@@ -194,6 +194,7 @@ class IntradayBarSchedulePolicy:
             start=end - timedelta(days=draft.lookback_days),
             end=end,
             mode="missing",
+            stage="provisional",
         )
         return ScheduleDispatchDecision(
             schema_version=1,

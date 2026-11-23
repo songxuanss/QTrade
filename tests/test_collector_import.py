@@ -23,8 +23,10 @@ from qtrade_mock.ports import MockMarketData, MockObjectStore
 from qtrade_parquet.raw_records import ParquetRawRecordCodec
 
 
-def setup(tmp_path, mutation=None, fail_market=False):
-    task = part()
+def setup(tmp_path, mutation=None, fail_market=False, stage="finalized"):
+    from test_independent_collection import request
+
+    task = part(request(stage=stage))
     bars = (bar(), bar().model_copy(update={"timestamp": START + timedelta(minutes=5)}))
     publication = FileCollectionArchive(tmp_path).publish(
         task,
@@ -116,6 +118,35 @@ def test_whole_publication_integrity_rejects_before_commit(tmp_path, update):
     consumer, access, publication = setup(tmp_path)
     with pytest.raises(DataFailure, match="unverified"):
         consumer.import_publication(access, publication.model_copy(update=update))
+    assert consumer.datasets.list(publication.scope_id) == ()
+
+
+def test_provisional_publication_is_never_imported(tmp_path):
+    consumer, access, publication = setup(tmp_path, stage="provisional")
+    assert publication.stage == "provisional"
+    with pytest.raises(DataFailure, match="unsupported"):
+        consumer.import_publication(access, publication)
+    assert consumer.datasets.list(publication.scope_id) == ()
+
+
+def test_consume_marks_provisional_visible_and_acks_without_import(tmp_path):
+    consumer, access, publication = setup(tmp_path, stage="provisional")
+    events = []
+    consumer.status = SimpleNamespace(
+        record=lambda pub, state, error=None: events.append((state, error))
+    )
+    consumer.workspaces = SimpleNamespace(access=lambda actor, scope: access)
+
+    def request(method, path, **kwargs):
+        if method == "GET" and path == "/v1/deliveries":
+            return [publication.model_dump(mode="json")]
+        events.append(("ack", path))
+        return {}
+
+    consumer.client = SimpleNamespace(request=request)
+    assert consumer.consume() == 0
+    assert ("provisional", None) in events
+    assert any(kind == "ack" for kind, _ in events)
     assert consumer.datasets.list(publication.scope_id) == ()
 
 

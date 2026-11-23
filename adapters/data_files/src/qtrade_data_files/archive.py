@@ -429,6 +429,7 @@ class FileCollectionArchive:
             source_time_convention=result.source_time_convention,
             evidence=result.evidence,
             limitations=result.limitations,
+            stage=part.request.stage,
         )
         self._write(directory / "manifest.json", publication.model_dump_json().encode())
         return publication

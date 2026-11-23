@@ -178,6 +178,9 @@ class CollectionJobRequest(DataContract):
     end: AwareDatetime
     fields: Annotated[tuple[str, ...], Field(max_length=200)] = ()
     mode: Literal["missing", "all"] = "missing"
+    # Intraday observations are provisional until post-close reconciliation;
+    # finalized artifacts are the only importable publication stage.
+    stage: Literal["finalized", "provisional"] = "finalized"
 
     @model_validator(mode="after")
     def valid_request(self) -> Self:
@@ -319,6 +322,7 @@ class CollectionPublication(DataContract):
     source_time_convention: Text
     evidence: dict[str, object] = {}
     limitations: tuple[str, ...] = ()
+    stage: Literal["finalized", "provisional"] = "finalized"
 
     @model_validator(mode="after")
     def valid_publication(self) -> Self:

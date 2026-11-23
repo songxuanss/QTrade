@@ -5,6 +5,7 @@ import logging
 import re
 from base64 import b64encode
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -209,7 +210,7 @@ class MaiRuiCollection:
         )
         if prepared:
             prepared(frozen)
-        return self.normalize(part, frozen)
+        return self._with_lag_evidence(part, self.normalize(part, frozen))
 
     def partitions(
         self, request: CollectionJobRequest, start: datetime, end: datetime
@@ -619,9 +620,25 @@ class MaiRuiCollection:
         try:
             if part.request.dataset_kind == "factors":
                 return self._factors(part, capture, prepared)
-            return self._bars(part, capture, prepared)
+            return self._with_lag_evidence(part, self._bars(part, capture, prepared))
         except (ValueError, TypeError, KeyError, ArithmeticError):
             raise DataFailure("unverified") from None
+
+    def _with_lag_evidence(
+        self, part: CollectionPart, result: CollectionResult
+    ) -> CollectionResult:
+        # Provisional observations carry the frozen lag evidence so consumers
+        # can disclose how far behind wall clock the observation may be.
+        if part.request.stage == "provisional" and self.intraday_lag is not None:
+            return replace(
+                result,
+                evidence={
+                    **result.evidence,
+                    "intraday_lag_seconds": self.intraday_lag.lag_seconds,
+                    "intraday_lag_basis": self.intraday_lag.basis,
+                },
+            )
+        return result
 
     def _bars(
         self,

@@ -34,7 +34,12 @@ def row(label, close=1436.0):
 
 
 def make_part(
-    start, end, granularity="5m", source="mairui.history.bars", mapping="mairui.history-bars.v3"
+    start,
+    end,
+    granularity="5m",
+    source="mairui.history.bars",
+    mapping="mairui.history-bars.v3",
+    stage="finalized",
 ):
     request = CollectionJobRequest(
         schema_version=1,
@@ -48,6 +53,7 @@ def make_part(
         granularity=granularity,
         start=start,
         end=end,
+        stage=stage,
     )
     return CollectionPart(
         uuid4(),
@@ -151,6 +157,16 @@ def test_full_session_history_is_finalization_authority(tmp_path):
     # Finalization reads the history endpoint, never the latest-bar shortcut.
     assert any("/history/" in path for path, _ in seen)
     assert not any("/latest/" in path for path, _ in seen)
+
+
+def test_provisional_fetch_carries_frozen_lag_evidence(tmp_path):
+    lag = CompletedBarLag(90, "probe evidence reference")
+    adapter = provider(tmp_path, [row("10:05:00"), row("10:10:00")], [], intraday_lag=lag)
+    result = adapter.fetch(make_part(local(10, 0), local(10, 10), stage="provisional"))
+    assert result.evidence["intraday_lag_seconds"] == 90
+    assert result.evidence["intraday_lag_basis"] == "probe evidence reference"
+    finalized = adapter.fetch(make_part(local(10, 0), local(10, 10)))
+    assert "intraday_lag_seconds" not in finalized.evidence
 
 
 def test_sessions_follow_trading_calendar(tmp_path):
