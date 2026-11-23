@@ -2,7 +2,7 @@
 
 import hmac
 import json
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal, Protocol
 from uuid import UUID, uuid4
 
@@ -120,6 +120,26 @@ def collector_router(
     router = APIRouter(
         prefix="/api/v1/workspaces/{workspace_id}/data/collector", tags=["remote-collector"]
     )
+
+    @router.get("/health")
+    def collector_health(
+        access: Annotated[WorkspaceAccess, Depends(security.workspace(Permission.READ))],
+    ) -> dict[str, Any]:
+        # Explicit reachability disclosure: an unreachable collector is never
+        # presented as fresh cached data; recovery is observable by polling.
+        checked_at = datetime.now(UTC).isoformat()
+        if client is None:
+            return {"reachable": False, "code": "unconfigured", "checked_at": checked_at}
+        try:
+            client.request(
+                "GET",
+                "/ready",
+                actor_id=access.user_id,
+                scope_id=access.workspace.workspace_id,
+            )
+        except DataFailure:
+            return {"reachable": False, "code": "unavailable", "checked_at": checked_at}
+        return {"reachable": True, "code": None, "checked_at": checked_at}
 
     @router.get("/preferences")
     def get_preferences(

@@ -1,0 +1,7 @@
+# TLS termination for a remotely deployed independent collector.
+# Set COLLECTOR_DOMAIN to the public hostname; Caddy obtains certificates
+# automatically (Let's Encrypt). The collector itself stays unpublished.
+{$COLLECTOR_DOMAIN} {
+	encode gzip
+	reverse_proxy collector:8100
+}
