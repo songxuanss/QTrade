@@ -1,7 +1,7 @@
 """Bounded operator cadence slots; exchange eligibility belongs to source rules."""
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from qtrade_data_contracts.schedules import CollectionScheduleDraft
@@ -28,9 +28,56 @@ def calendar_candidate(draft: CollectionScheduleDraft, day: date) -> datetime | 
     return candidate
 
 
+def _intraday_step(draft: CollectionScheduleDraft) -> timedelta:
+    if draft.interval_minutes is None:
+        raise DataFailure("invalid_input")
+    return timedelta(minutes=draft.interval_minutes)
+
+
+def _next_intraday(draft: CollectionScheduleDraft, after: datetime) -> datetime:
+    zone = ZoneInfo(draft.timezone)
+    local = after.astimezone(zone)
+    day = local.date()
+    step = _intraday_step(draft)
+    # At most one extra local date: a grid overflow or DST shift lands on the
+    # next day's anchor rather than scanning unbounded minutes.
+    for offset in range(2):
+        current = day + timedelta(days=offset)
+        anchor = datetime.combine(current, draft.local_time, zone)
+        if local < anchor:
+            return anchor.astimezone(UTC)
+        candidate = anchor + ((local - anchor) // step + 1) * step
+        if candidate.astimezone(zone).date() == current:
+            return candidate.astimezone(UTC)
+    raise DataFailure("unavailable")
+
+
+def _previous_intraday(draft: CollectionScheduleDraft, before: datetime) -> datetime:
+    zone = ZoneInfo(draft.timezone)
+    local = before.astimezone(zone)
+    day = local.date()
+    step = _intraday_step(draft)
+    anchor = datetime.combine(day, draft.local_time, zone)
+    if local > anchor:
+        count = (local - anchor) // step
+        candidate = anchor + count * step
+        if candidate >= before:
+            count -= 1
+        if count >= 0:
+            return (anchor + count * step).astimezone(UTC)
+    previous_day = day - timedelta(days=1)
+    previous_anchor = datetime.combine(previous_day, draft.local_time, zone)
+    midnight = datetime.combine(previous_day, time.min, zone)
+    # The grid restarts at each day's anchor; the last slot stays within the day.
+    span = timedelta(hours=24) - (previous_anchor - midnight) - timedelta(microseconds=1)
+    return (previous_anchor + (span // step) * step).astimezone(UTC)
+
+
 def next_slot(draft: CollectionScheduleDraft, after: datetime) -> datetime:
     """First real cadence slot strictly after the supplied instant, always UTC."""
     aware(after)
+    if draft.cadence == "intraday":
+        return _next_intraday(draft, after)
     day = after.astimezone(ZoneInfo(draft.timezone)).date()
     for offset in range(367):
         candidate = calendar_candidate(draft, day + timedelta(days=offset))
@@ -42,6 +89,8 @@ def next_slot(draft: CollectionScheduleDraft, after: datetime) -> datetime:
 def previous_slot(draft: CollectionScheduleDraft, before: datetime) -> datetime:
     """Previous real cadence slot, including DST skip/fold rules, always UTC."""
     aware(before)
+    if draft.cadence == "intraday":
+        return _previous_intraday(draft, before)
     day = before.astimezone(ZoneInfo(draft.timezone)).date()
     for offset in range(367):
         candidate = calendar_candidate(draft, day - timedelta(days=offset))
@@ -75,6 +124,18 @@ def due_slots(draft: CollectionScheduleDraft, cursor: datetime, now: datetime) -
     # local date is required. Cursor remains inclusive to recover a crashed slot.
     if (last - first).days > draft.catchup_days + 1:
         raise DataFailure("unavailable")
+    if draft.cadence == "intraday":
+        # Recover the missed grid within the same bounded horizon; the policy
+        # gap-fills missed bars via coverage, so slots are intent, not replays.
+        step = _intraday_step(draft)
+        bound = ((last - first).days + 2) * 86400 // int(step.total_seconds()) + 2
+        values: list[datetime] = []
+        slot = _next_intraday(draft, lower - timedelta(microseconds=1))
+        now_utc = now.astimezone(UTC)
+        while slot <= now_utc and len(values) < bound:
+            values.append(slot)
+            slot = next_slot(draft, slot)
+        return DueSlots(tuple(values), next_slot(draft, now), cutoff if cursor < cutoff else None)
     values = []
     for offset in range((last - first).days + 1):
         candidate = calendar_candidate(draft, first + timedelta(days=offset))

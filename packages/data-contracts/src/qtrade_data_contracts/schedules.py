@@ -64,10 +64,13 @@ class CollectionScheduleDraft(DataContract):
     selection: Annotated[
         MarketScheduleSelection | ResearchScheduleSelection, Field(discriminator="kind")
     ]
-    cadence: Literal["daily", "weekly", "quarterly"]
+    cadence: Literal["daily", "weekly", "quarterly", "intraday"]
     timezone: Text
     local_time: time
     weekday: Annotated[int, Field(ge=0, le=6)] = 4
+    # Intraday cadence anchors slots at local_time and steps by interval_minutes;
+    # exchange-session eligibility belongs to the source policy, not the clock.
+    interval_minutes: Annotated[int, Field(ge=1, le=240)] | None = None
     lookback_days: Annotated[int, Field(ge=1, le=3660)] = 366
     catchup_days: Annotated[int, Field(ge=1, le=31)] = 7
     approved_parts: Annotated[int, Field(ge=1, le=1000000)]
@@ -88,6 +91,15 @@ class CollectionScheduleDraft(DataContract):
             raise ValueError("schedule local time must be minute precision without timezone")
         if self.automation_confirmed is not True:
             raise ValueError("explicit automation acknowledgement required")
+        if self.cadence == "intraday":
+            if self.interval_minutes is None:
+                raise ValueError("intraday cadence requires interval_minutes")
+            if not isinstance(self.selection, MarketScheduleSelection) or (
+                self.selection.dataset_kind != "bars" or self.selection.granularity == "1d"
+            ):
+                raise ValueError("intraday cadence requires minute bar selection")
+        elif self.interval_minutes is not None:
+            raise ValueError("interval_minutes only applies to intraday cadence")
         return self
 
     @property

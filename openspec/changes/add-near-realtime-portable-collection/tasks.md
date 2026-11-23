@@ -7,9 +7,9 @@
 
 ## 2. 盘中调度策略（packages/data-core）
 
-- [ ] 2.1 实现 `IntradayBarSchedulePolicy` 会话判定（交易日历/节假日/午间休市）与按粒度 cadence；验证：pytest 覆盖节假日跳过、午间暂停、日历缺失拒绝启用
-- [ ] 2.2 实现已收盘 bar 过滤（bar_end ≤ now − lag）与 lag 证据闸门；验证：单测覆盖未收盘 bar 排除、无证据启用被拒绝并披露
-- [ ] 2.3 盘中预算核算（池×粒度×窗口）与独立 pace 配置，超预算走 UsageDenied → deferred；验证：用量测试覆盖预算延迟与下次可运行时间、429 退避不提升 pace
+- [x] 2.1 实现 `IntradayBarSchedulePolicy` 会话判定（交易日历/节假日/午间休市）与按粒度 cadence；验证：pytest 覆盖节假日跳过、午间暂停、日历缺失拒绝启用
+- [x] 2.2 实现已收盘 bar 过滤（bar_end ≤ now − lag）与 lag 证据闸门；验证：单测覆盖未收盘 bar 排除、无证据启用被拒绝并披露
+- [x] 2.3 盘中预算核算（池×粒度×窗口）与策略层 pace 守卫（interval ≥ bar 周期），超预算走 UsageDenied → deferred；验证：预算估算单测（100股 5m=4800、1m=24000）、pace 守卫拒绝测试、既有 usage deferred/重试测试通过
 
 ## 3. 来源适配器（adapters/mairui、adapters/data_mairui）
 
@@ -20,6 +20,7 @@
 
 - [ ] 4.1 微批次追加与（标的、粒度、时间戳）幂等去重；验证：集成测试重叠轮询只归档一次、覆盖不重复计数
 - [ ] 4.2 盘中进程中断/租约过期恢复；验证：kill-restart 测试恢复未完成窗口、无重复产物、缺口可查询
+- [ ] 4.3 Collector 盘中装配：独立 pace 配置 `COLLECTOR_INTRADAY_INTERVAL_SECONDS`（启动校验）、`IntradayBarSchedulePolicy` 接线与盘中派发任务；验证：配置校验测试、部署环境盘中 schedule 端到端跑通
 
 ## 5. provisional 发布与定稿
 

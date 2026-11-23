@@ -1,6 +1,7 @@
 """Publication eligibility for daily prices; sparse categories need own policies."""
 
-from datetime import datetime, time, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -11,6 +12,8 @@ from qtrade_data_contracts.schedules import CollectionScheduleDraft, MarketSched
 from qtrade_data_core.default_range import DefaultRange
 from qtrade_data_core.ports import DataFailure
 from qtrade_data_core.schedule_clock import aware, previous_slot
+
+INTRADAY_MINUTES = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60}
 
 
 class DailyPublicationProvider(Protocol):
@@ -72,4 +75,135 @@ class DailyPriceSchedulePolicy:
             dispatch=MarketDispatchInput(kind="market", request=request),
             policy_version="daily-price-publication.v1",
             basis=window.basis,
+        )
+
+
+@dataclass(frozen=True)
+class CompletedBarLag:
+    """Measured provider lag behind wall clock; evidence reference is mandatory."""
+
+    lag_seconds: int
+    basis: str
+
+    def __post_init__(self) -> None:
+        if type(self.lag_seconds) is not int or not 0 <= self.lag_seconds <= 3600:
+            raise ValueError("invalid completed-bar lag")
+        if not self.basis:
+            raise ValueError("lag evidence reference required")
+
+
+class IntradaySessionProvider(Protocol):
+    def trading_days(self, year: int) -> tuple[date, ...]: ...
+
+    def sessions(self, day: date) -> tuple[tuple[time, time], ...]:
+        """Local exchange windows for the day; empty on holidays."""
+        ...
+
+    def completed_bar_lag(self, source: str, granularity: str) -> CompletedBarLag | None:
+        """None means no live evidence yet; the capability must stay blocked."""
+        ...
+
+
+def intraday_daily_requests(
+    instrument_count: int,
+    granularity: str,
+    sessions: tuple[tuple[time, time], ...],
+) -> int:
+    """Budget estimate: one request per instrument per completed-bar window."""
+    if type(instrument_count) is not int or instrument_count < 1:
+        raise ValueError("invalid instrument count")
+    if granularity not in INTRADAY_MINUTES or not sessions:
+        raise ValueError("invalid intraday budget inputs")
+    reference = date(2000, 1, 1)
+    minutes = 0
+    for start, end in sessions:
+        span = datetime.combine(reference, end) - datetime.combine(reference, start)
+        if span <= timedelta(0):
+            raise ValueError("invalid session window")
+        minutes += int(span.total_seconds()) // 60
+    return instrument_count * (minutes // INTRADAY_MINUTES[granularity])
+
+
+class IntradayBarSchedulePolicy:
+    """Session-aware intraday bars; only completed bars, only with lag evidence."""
+
+    def __init__(self, provider: IntradaySessionProvider):
+        self.provider = provider
+
+    def validate(self, draft: CollectionScheduleDraft, now: datetime) -> CompletedBarLag:
+        aware(now)
+        selection = draft.selection
+        if draft.cadence != "intraday" or not isinstance(selection, MarketScheduleSelection):
+            raise DataFailure("unsupported")
+        if selection.dataset_kind != "bars" or selection.granularity not in INTRADAY_MINUTES:
+            raise DataFailure("unsupported")
+        if draft.interval_minutes is None or (
+            draft.interval_minutes < INTRADAY_MINUTES[selection.granularity]
+        ):
+            raise DataFailure("unsupported")
+        if draft.lookback_days > 7:
+            raise DataFailure("unsupported")
+        lag = self.provider.completed_bar_lag(selection.source, selection.granularity)
+        if lag is None:
+            raise DataFailure("unverified")
+        return lag
+
+    def prepare(
+        self, draft: CollectionScheduleDraft, run: UUID, due: datetime, now: datetime
+    ) -> ScheduleDispatchDecision | None:
+        aware(due)
+        lag = self.validate(draft, due)
+        selection = draft.selection
+        if not isinstance(selection, MarketScheduleSelection) or draft.interval_minutes is None:
+            raise DataFailure("unsupported")
+        zone = ZoneInfo(draft.timezone)
+        local_due = due.astimezone(zone)
+        day = local_due.date()
+        if day not in self.provider.trading_days(day.year):
+            return None
+        sessions = self.provider.sessions(day)
+        if not sessions:
+            return None
+        wall = local_due.time()
+        if not any(start <= wall <= end for start, end in sessions):
+            # Lunch break, pre-open and post-close slots are normal skips.
+            return None
+        anchor = datetime.combine(day, draft.local_time, zone)
+        step = timedelta(minutes=draft.interval_minutes)
+        cutoff = (now - timedelta(seconds=lag.lag_seconds)).astimezone(zone)
+        if cutoff < anchor:
+            return None
+        end_local = anchor + ((cutoff - anchor) // step) * step
+        last_close = datetime.combine(day, max(end for _, end in sessions), zone)
+        end_local = min(end_local, anchor + ((last_close - anchor) // step) * step)
+        end = end_local.astimezone(UTC)
+        if end < due - step:
+            # Lag pushed completion before the bar this slot would newly add.
+            return None
+        request = CollectionJobRequest(
+            schema_version=1,
+            scope_id=draft.scope_id,
+            actor_id=draft.actor_id,
+            request_id=run,
+            correlation_id=run,
+            source=selection.source,
+            dataset_kind=selection.dataset_kind,
+            instrument_ids=selection.instrument_ids,
+            granularity=selection.granularity,
+            fields=selection.fields,
+            start=end - timedelta(days=draft.lookback_days),
+            end=end,
+            mode="missing",
+        )
+        return ScheduleDispatchDecision(
+            schema_version=1,
+            scope_id=draft.scope_id,
+            schedule_id=draft.schedule_id,
+            run_id=run,
+            revision=draft.revision,
+            due_at=due,
+            frozen_at=now,
+            dispatch=MarketDispatchInput(kind="market", request=request),
+            policy_version="intraday-bar-completed.v1",
+            basis=lag.basis,
         )
