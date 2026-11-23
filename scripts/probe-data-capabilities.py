@@ -11,11 +11,15 @@ import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parents[1]
+# Intraday probes target the current Asia/Shanghai trading date; after close the
+# same session evidence doubles as a finalization-coverage sample.
+_TODAY = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d")
 PROBES = (
     ("factor_catalog", "factor/list", {}),
     ("factor_latest", "factor/valuation/600519", {}),
@@ -90,6 +94,24 @@ PROBES = (
         "factor/history/north_holding_ratio/600519",
         {"st": "20250901", "et": "20250905", "limit": "5"},
     ),
+    # Near-realtime capability evidence (add-near-realtime-portable-collection).
+    # Latest-bar endpoints are the intraday polling candidates; after close they
+    # must still return the finalized session's last bars.
+    ("latest_five_minute", "hsstock/latest/600519.SH/5/n", {"lt": "5"}),
+    ("latest_pro_one_minute", "hsstock/pro/latest/600519.SH/1/n", {"lt": "5"}),
+    (
+        "today_minute_coverage",
+        "hsstock/history/600519.SH/5/n",
+        {"st": f"{_TODAY}093000", "et": f"{_TODAY}150000"},
+    ),
+    # All-market snapshot entitlement: annual/diamond or Quant Pro pack only,
+    # documented at one request per minute. A refusal is evidence, not a retry.
+    ("realtime_all_market", "hsrl/ssjy/all", {}),
+    ("realtime_multi_quote", "hsrl/ssjy_more", {"stock_codes": "600519,000001"}),
+    # Rate tier is not exposed by a documented API; capture any rate-limit
+    # headers as evidence. Without headers the tier stays not_verified and must
+    # be confirmed in the provider certificate console before pace is raised.
+    ("rate_tier_headers", "hslt/list", {}),
 )
 
 
@@ -127,6 +149,11 @@ def main() -> None:
             try:
                 response = client.get(f"https://api.mairuiapi.com/{path}/{licence}", params=params)
                 record["http_status"] = response.status_code
+                record["ratelimit_headers"] = {
+                    key: value
+                    for key, value in response.headers.items()
+                    if "ratelimit" in key.lower() or key.lower() == "retry-after"
+                }
                 if len(response.content) > 8_000_000:
                     record["outcome"] = "bounded_response_exceeded"
                 else:
