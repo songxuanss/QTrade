@@ -37,9 +37,7 @@ const conflictReport: FinalizationReport = {
   day: "2026-11-23",
   publication: null,
   matched: 11,
-  conflicts: [
-    { timestamp: "2026-11-23T01:55:00Z", kind: "value_mismatch" },
-  ],
+  conflicts: [{ timestamp: "2026-11-23T01:55:00Z", kind: "value_mismatch" }],
   missing: ["2026-11-23T02:05:00Z"],
   limitations: ["盘中观察缺口 1 根，定稿以历史接口为准"],
 };

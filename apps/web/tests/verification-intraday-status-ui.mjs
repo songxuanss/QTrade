@@ -11,7 +11,9 @@ const scope = JSON.parse(
   readFileSync("../../.tools/verification-local/budget-scope.json"),
 ).scope_id;
 const collectorEnv = readFileSync("../../.env.collector", "utf8");
-const token = collectorEnv.match(/^COLLECTOR_SERVICE_TOKEN=(.+)$/m)?.[1]?.trim();
+const token = collectorEnv
+  .match(/^COLLECTOR_SERVICE_TOKEN=(.+)$/m)?.[1]
+  ?.trim();
 assert(token && token.length >= 32, "collector service token required");
 const collector = "http://127.0.0.1:18100";
 const browser = await chromium.launch();
@@ -63,14 +65,18 @@ async function collectorRequest(page, method, path, body) {
 }
 
 try {
-  const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const desktop = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+  });
   const page = await login(desktop);
   const draft = {
     schema_version: 1,
     scope_id: scope,
     schedule_id: scheduleId,
     actor_id: (
-      await (await page.request.get("http://127.0.0.1:3122/auth/session")).json()
+      await (
+        await page.request.get("http://127.0.0.1:3122/auth/session")
+      ).json()
     ).user_id,
     name: `盘中监控 UI 验证 ${Date.now()}`,
     selection: {
@@ -110,7 +116,9 @@ try {
   checks.push("desktop reload persistence");
   await desktop.close();
 
-  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mobile = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
   const mobilePage = await login(mobile);
   await mobilePage.goto(
     "http://127.0.0.1:13000/workspace/data?data_view=sources&monitor_view=schedules",

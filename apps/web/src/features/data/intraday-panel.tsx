@@ -5,10 +5,7 @@ import {
   readIntradayFinalizations,
   readIntradayFreshness,
 } from "../../app/workspace/intraday-actions";
-import type {
-  FinalizationReport,
-  IntradaySnapshot,
-} from "./intraday-types";
+import type { FinalizationReport, IntradaySnapshot } from "./intraday-types";
 
 const statusLabels: Record<IntradaySnapshot["status"], string> = {
   current: "当前",
@@ -83,7 +80,8 @@ export function IntradayPanel() {
               <p>
                 状态：{statusLabels[snapshot.status]}；最后已收盘 bar：
                 {barTime(snapshot.last_completed_bar)}；阈值{" "}
-                {snapshot.threshold_seconds}s（含滞后 {snapshot.lag_seconds}s）。
+                {snapshot.threshold_seconds}s（含滞后 {snapshot.lag_seconds}
+                s）。
               </p>
             </li>
           ))}
@@ -113,7 +111,9 @@ export function IntradayPanel() {
                 <p role="alert">
                   冲突明细：
                   {report.conflicts
-                    .map((conflict) => `${conflict.timestamp}（${conflict.kind}）`)
+                    .map(
+                      (conflict) => `${conflict.timestamp}（${conflict.kind}）`,
+                    )
                     .join("；")}
                 </p>
               )}

@@ -5,7 +5,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -14,9 +14,11 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     TypeAdapter,
     ValidatorFunctionWrapHandler,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -182,6 +184,15 @@ class CollectionJobRequest(DataContract):
     # finalized artifacts are the only importable publication stage.
     stage: Literal["finalized", "provisional"] = "finalized"
 
+    @model_serializer(mode="wrap")
+    def _omit_default_stage(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Default stage stays out of serialized identity so pre-stage frozen
+        # manifests and request digests remain byte-stable (A7).
+        data: dict[str, Any] = handler(self)
+        if data.get("stage") == "finalized":
+            data.pop("stage", None)
+        return data
+
     @model_validator(mode="after")
     def valid_request(self) -> Self:
         if self.start >= self.end or len(set(self.instrument_ids)) != len(self.instrument_ids):
@@ -323,6 +334,13 @@ class CollectionPublication(DataContract):
     evidence: dict[str, object] = {}
     limitations: tuple[str, ...] = ()
     stage: Literal["finalized", "provisional"] = "finalized"
+
+    @model_serializer(mode="wrap")
+    def _omit_default_stage(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("stage") == "finalized":
+            data.pop("stage", None)
+        return data
 
     @model_validator(mode="after")
     def valid_publication(self) -> Self:

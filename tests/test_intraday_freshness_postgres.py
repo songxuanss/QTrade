@@ -3,7 +3,8 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4, uuid5
 
-from test_research_evidence_postgres import database as isolated_database
+from test_fair_dispatch_postgres import database as isolated_database
+from test_fair_dispatch_postgres import root_database as root_fixture
 
 from qtrade_data_contracts.collection import digest
 from qtrade_data_contracts.freshness_intraday import (
@@ -14,6 +15,7 @@ from qtrade_data_contracts.freshness_intraday import (
 from qtrade_data_postgres.intraday_freshness import PostgresIntradayFreshness
 
 database = isolated_database
+root_database = root_fixture
 
 
 def make_key(scope):
