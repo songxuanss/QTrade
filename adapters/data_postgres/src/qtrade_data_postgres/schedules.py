@@ -61,6 +61,17 @@ class PostgresSchedules:
             raise DataFailure("not_found")
         return PostgresSchedules._record(row)
 
+    def intraday_enabled(self) -> tuple[CollectionScheduleRecord, ...]:
+        """Enabled intraday schedules across scopes for the finalization loop."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT draft,revision,state,pause_reason,next_due_at,updated_at "
+                "FROM qtrade_data.collection_schedule "
+                "WHERE state='enabled' AND draft->>'cadence'='intraday' "
+                "ORDER BY scope_id,schedule_id LIMIT 1000"
+            ).fetchall()
+        return tuple(self._record(row) for row in rows)
+
     def create(
         self, draft: CollectionScheduleDraft, next_due: datetime
     ) -> CollectionScheduleRecord:

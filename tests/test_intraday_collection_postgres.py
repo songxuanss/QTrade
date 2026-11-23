@@ -124,6 +124,16 @@ def test_intraday_dispatch_publishes_then_coverage_dedups(database, tmp_path):
     assert services[-1].run_once() is None
 
 
+def test_intraday_enabled_lists_only_intraday_schedules(database, tmp_path):
+    clock = [datetime.combine(DAY, time(10, 5), ZONE)]
+    store, value, auth, policy, factory, runner, services = runtime(database, tmp_path, clock)
+    daily = draft()
+    store.create(daily, clock[0])
+    store.control(daily.scope_id, daily.schedule_id, daily.revision, "enabled")
+    listed = store.intraday_enabled()
+    assert [record.draft.schedule_id for record in listed] == [value.schedule_id]
+
+
 def test_intraday_lease_expiry_recovers_frozen_dispatch(database, tmp_path):
     clock = [datetime.combine(DAY, time(10, 5), ZONE)]
     store, value, auth, policy, factory, runner, services = runtime(database, tmp_path, clock)

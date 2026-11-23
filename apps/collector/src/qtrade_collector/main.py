@@ -7,11 +7,13 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import Annotated, Any
-from uuid import UUID
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -20,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 
 from qtrade_data_contracts.collection import (
     CollectionDefaultRange,
+    CollectionJobRequest,
     CollectionPeriod,
     CollectionRecordPage,
     CollectionWireRequest,
@@ -29,9 +32,10 @@ from qtrade_data_contracts.collection_quality import CollectionQualityResult
 from qtrade_data_contracts.factor_catalog import FactorCatalogSnapshot
 from qtrade_data_contracts.planning import CollectionPlanGuard
 from qtrade_data_contracts.processing_failure import CollectionProcessingFailure
+from qtrade_data_contracts.schedules import CollectionScheduleDraft, MarketScheduleSelection
 from qtrade_data_contracts.source_profiles import SourceProfileCatalog
 from qtrade_data_contracts.usage import UsageSnapshot
-from qtrade_data_core.collection import CollectionService
+from qtrade_data_core.collection import CollectionPart, CollectionService
 from qtrade_data_core.collection_replay import CollectionReplayService
 from qtrade_data_core.freshness_check import FreshnessCheck
 from qtrade_data_core.freshness_delivery import FreshnessDelivery
@@ -40,6 +44,7 @@ from qtrade_data_core.freshness_health import FreshnessHealth
 from qtrade_data_core.freshness_refresh import FreshnessRefresh
 from qtrade_data_core.freshness_store import FreshnessSnapshots
 from qtrade_data_core.freshness_watch import FreshnessWatches, FreshnessWatchRunner
+from qtrade_data_core.intraday_finalization import IntradayFinalizer
 from qtrade_data_core.ports import DataFailure
 from qtrade_data_core.research import ResearchService
 from qtrade_data_core.research_acquisition import ResearchAcquisitionEvidence
@@ -188,6 +193,20 @@ def create_app() -> FastAPI:
         ),
         scheduled_service,
     )
+    finalize_after_raw = config.get("COLLECTOR_INTRADAY_FINALIZE_AFTER", "17:10")
+    try:
+        finalize_hour, finalize_minute = (int(value) for value in finalize_after_raw.split(":"))
+        finalize_after = time(finalize_hour, finalize_minute)
+    except ValueError:
+        raise ValueError("invalid intraday finalization time") from None
+    finalize_interval = float(config.get("COLLECTOR_INTRADAY_FINALIZE_INTERVAL_SECONDS", "300"))
+    if not 60 <= finalize_interval <= 3600:
+        raise ValueError("invalid finalization interval")
+    finalizer_enabled = config.get("COLLECTOR_RUN_FINALIZER", "true")
+    if finalizer_enabled not in {"true", "false"}:
+        raise ValueError("invalid COLLECTOR_RUN_FINALIZER")
+    finalizer = IntradayFinalizer(intraday_provider, archive, repository)
+    finalization_reports: dict[tuple[str, str, str], Any] = {}
     scheduler_interval = float(config.get("COLLECTOR_SCHEDULER_INTERVAL_SECONDS", "2"))
     if not 1 <= scheduler_interval <= 60:
         raise ValueError("invalid scheduler interval")
@@ -317,6 +336,142 @@ def create_app() -> FastAPI:
                 )
             await asyncio.sleep(5)
 
+    def day_finalized(
+        draft: CollectionScheduleDraft,
+        instrument: str,
+        day: date,
+        sessions: tuple[tuple[time, time], ...],
+        granularity: CollectionPeriod,
+        mapping_version: str,
+    ) -> bool:
+        zone = ZoneInfo(draft.timezone)
+        start = datetime.combine(day, min(s for s, _ in sessions), zone)
+        end = datetime.combine(day, max(e for _, e in sessions), zone)
+        request = CollectionJobRequest(
+            schema_version=1,
+            scope_id=draft.scope_id,
+            actor_id=draft.actor_id,
+            request_id=uuid4(),
+            correlation_id=uuid4(),
+            source=draft.selection.source,
+            dataset_kind="bars",
+            instrument_ids=(instrument,),
+            granularity=granularity,
+            start=start,
+            end=end,
+            mode="all",
+            stage="finalized",
+        )
+        prototype = CollectionPart(
+            uuid4(), request.request_id, request, instrument, None, start, end, mapping_version
+        )
+        for occupied in repository.coverage(prototype):
+            if occupied.state != "completed":
+                continue
+            publication = archive.recover(occupied)
+            if (
+                publication is not None
+                and publication.stage == "finalized"
+                and publication.start <= start
+                and publication.end >= end
+            ):
+                return True
+        return False
+
+    async def finalize_intraday() -> None:
+        # Post-close reconciliation: history is authoritative, conflicts fail
+        # closed with raw evidence retained; gaps are disclosed, not hidden.
+        zone = ZoneInfo("Asia/Shanghai")
+        while True:
+            try:
+                now_local = datetime.now(zone)
+                if now_local.time() >= finalize_after:
+                    records = await asyncio.to_thread(schedules.intraday_enabled)
+                    for record in records:
+                        draft = record.draft
+                        selection = draft.selection
+                        if not isinstance(selection, MarketScheduleSelection):
+                            continue
+                        day = now_local.date()
+                        sessions = await asyncio.to_thread(intraday_provider.sessions, day)
+                        if not sessions:
+                            continue
+                        dataset = next(
+                            (d for d in service.catalog() if d.source == selection.source), None
+                        )
+                        if dataset is None:
+                            continue
+                        names = await asyncio.to_thread(
+                            intraday_provider.names, selection.instrument_ids
+                        )
+                        for instrument in selection.instrument_ids:
+                            key = (str(draft.scope_id), instrument, day.isoformat())
+                            existing = finalization_reports.get(key)
+                            if existing is not None and existing.publication is not None:
+                                continue
+                            if await asyncio.to_thread(
+                                day_finalized,
+                                draft,
+                                instrument,
+                                day,
+                                sessions,
+                                selection.granularity,
+                                dataset.mapping_version,
+                            ):
+                                continue
+                            report = await asyncio.to_thread(
+                                partial(
+                                    finalizer.finalize,
+                                    scope_id=draft.scope_id,
+                                    actor_id=draft.actor_id,
+                                    instrument_id=instrument,
+                                    instrument_name=names.get(instrument, "名称未核验"),
+                                    source=selection.source,
+                                    granularity=selection.granularity,
+                                    mapping_version=dataset.mapping_version,
+                                    day=day,
+                                    timezone=draft.timezone,
+                                    sessions=sessions,
+                                )
+                            )
+                            finalization_reports[key] = report
+                            if report.publication is None:
+                                logger.error(
+                                    "intraday_finalization_conflict",
+                                    extra={
+                                        "event": "intraday_finalization_conflict",
+                                        "stage": "finalization",
+                                        "scope_id": str(draft.scope_id),
+                                        "instrument_id": instrument,
+                                        "day": day.isoformat(),
+                                        "conflict_count": len(report.conflicts),
+                                    },
+                                )
+                            else:
+                                logger.info(
+                                    "intraday_finalized",
+                                    extra={
+                                        "event": "intraday_finalized",
+                                        "stage": "finalization",
+                                        "scope_id": str(draft.scope_id),
+                                        "instrument_id": instrument,
+                                        "day": day.isoformat(),
+                                        "publication_id": str(report.publication.publication_id),
+                                        "matched": report.matched,
+                                        "missing": len(report.missing),
+                                    },
+                                )
+            except Exception:
+                logger.warning(
+                    "intraday_finalization_deferred",
+                    extra={
+                        "event": "intraday_finalization_deferred",
+                        "stage": "finalization",
+                        "error_code": "unavailable",
+                    },
+                )
+            await asyncio.sleep(finalize_interval)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         await asyncio.to_thread(apply, config["DATA_COLLECTION_DATABASE_URL"])
@@ -330,8 +485,17 @@ def create_app() -> FastAPI:
         freshness_task = (
             asyncio.create_task(check_freshness_watches()) if freshness_enabled == "true" else None
         )
+        finalizer_task = (
+            asyncio.create_task(finalize_intraday()) if finalizer_enabled == "true" else None
+        )
         logger.info("started", extra={"event": "started", "stage": "startup"})
         yield
+        if finalizer_task:
+            finalizer_task.cancel()
+            try:
+                await finalizer_task
+            except asyncio.CancelledError:
+                pass
         if freshness_task:
             freshness_task.cancel()
             try:
@@ -684,6 +848,24 @@ def create_app() -> FastAPI:
             next_offset=offset + len(page) if offset + len(page) < len(values) else None,
             page_sha256=digest([item.model_dump(mode="json") for item in page]),
         ).model_dump(mode="json")
+
+    @app.get("/v1/intraday/finalizations", dependencies=[Depends(authenticated)])
+    def intraday_finalizations() -> list[dict[str, Any]]:
+        return [
+            {
+                "scope_id": key[0],
+                "instrument_id": key[1],
+                "day": key[2],
+                "publication": (
+                    report.publication.model_dump(mode="json") if report.publication else None
+                ),
+                "matched": report.matched,
+                "conflicts": list(report.conflicts),
+                "missing": [value.isoformat() for value in report.missing],
+                "limitations": list(report.limitations),
+            }
+            for key, report in finalization_reports.items()
+        ]
 
     @app.get("/v1/deliveries", dependencies=[Depends(authenticated)])
     def deliveries(
