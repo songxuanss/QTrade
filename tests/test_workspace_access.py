@@ -845,6 +845,97 @@ def test_market_watch_returns_latest_scoped_bars_for_selected_instruments(setup)
     )
 
 
+def test_market_chart_windows_are_period_specific(setup):
+    from decimal import Decimal
+
+    from qtrade_contracts import Bar, MarketDataset
+
+    client, _, _, users, workspace, _, _, _ = setup
+    now = datetime.now(UTC).replace(microsecond=0)
+    access = WorkspaceAccess(workspace, users[Role.ADMIN].user_id, Role.ADMIN)
+    root = f"/api/v1/workspaces/{workspace.workspace_id}/market-watch/chart"
+    for granularity, days, step in (
+        ("1d", 1827, timedelta(days=1)),
+        ("1h", 365, timedelta(hours=1)),
+    ):
+        dataset_id, batch_id = uuid4(), uuid4()
+        metadata = MarketDataset(
+            schema_version=1,
+            workspace_id=workspace.workspace_id,
+            dataset_id=dataset_id,
+            version=1,
+            created_at=now,
+            batch_ids=(batch_id,),
+            instrument_ids=("MOCK:LONG",),
+            granularity=granularity,
+            start=now - timedelta(days=days),
+            end=now + timedelta(days=1),
+            transformation_version="test.v1",
+            quality_report_key="datasets/report.json",
+            content_sha256="a" * 64,
+        )
+        client.app.state.datasets.put(
+            users[Role.ADMIN].user_id, PublishedDataset(metadata, "b" * 64, None, "c" * 64)
+        )
+        bars = tuple(
+            Bar(
+                schema_version=1,
+                workspace_id=workspace.workspace_id,
+                dataset_id=dataset_id,
+                instrument_id="MOCK:LONG",
+                specification_version=1,
+                timestamp=now - step * offset,
+                granularity=granularity,
+                open=Decimal("101"),
+                high=Decimal("102"),
+                low=Decimal("100"),
+                close=Decimal("101"),
+                volume=Decimal("10"),
+                batch_id=batch_id,
+                quality="valid",
+            )
+            for offset in range(4)
+        )
+        client.app.state.market_data.write_bars(access, dataset_id, bars)
+        response = request_as(
+            setup,
+            Role.VIEWER,
+            "GET",
+            f"{root}?instrument_id=MOCK%3ALONG&granularity={granularity}&days={days}",
+        )
+        assert response.status_code == 200
+        assert response.json()["days"] == days
+        assert len(response.json()["bars"]) == 4
+
+    assert (
+        request_as(
+            setup,
+            Role.VIEWER,
+            "GET",
+            f"{root}?instrument_id=MOCK%3ALONG&granularity=1m&days=365",
+        ).status_code
+        == 400
+    )
+    assert (
+        request_as(
+            setup,
+            Role.VIEWER,
+            "GET",
+            f"{root}?instrument_id=MOCK%3ALONG&granularity=1h&days=366",
+        ).status_code
+        == 400
+    )
+    assert (
+        request_as(
+            setup,
+            Role.VIEWER,
+            "GET",
+            f"{root}?instrument_id=MOCK%3ALONG&granularity=1d&days=1828",
+        ).status_code
+        == 422
+    )
+
+
 def test_market_stream_websocket_authenticates_workspace_and_origin(setup):
     client, _, _, _, workspace, _, cookies, _ = setup
     client.cookies.set("qtrade-session", cookies[Role.VIEWER].cookie)

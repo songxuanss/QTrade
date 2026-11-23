@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from qtrade_api.security import ApiSecurity, public_error
-from qtrade_application.market_watch import MarketWatchService
+from qtrade_application.market_watch import MAX_CHART_DAYS, MarketWatchService
 from qtrade_contracts.models import BarGranularity
 from qtrade_domain.authorization import Permission, WorkspaceAccess
 from qtrade_domain.ports import PortError
@@ -49,7 +49,7 @@ def market_watch_router(service: MarketWatchService | None, security: ApiSecurit
         access: Annotated[WorkspaceAccess, Depends(security.workspace(Permission.READ))],
         instrument_id: Annotated[str, Query(min_length=1, max_length=256)],
         granularity: BarGranularity,
-        days: Annotated[int, Query(ge=1, le=30)] = 7,
+        days: Annotated[int, Query(ge=1, le=MAX_CHART_DAYS)] = 7,
         dataset_id: UUID | None = None,
     ) -> dict[str, object]:
         if service is None:

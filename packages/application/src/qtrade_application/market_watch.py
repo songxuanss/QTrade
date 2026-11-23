@@ -12,6 +12,24 @@ from qtrade_domain.authorization import Permission, WorkspaceAccess
 from qtrade_domain.datasets import DatasetRepositoryPort, PublishedDataset
 from qtrade_domain.ports import BarQuery, ErrorCode, PortError
 
+MAX_CHART_DAYS = 1827
+CHART_WINDOWS: dict[BarGranularity, frozenset[int]] = {
+    "1m": frozenset({1, 7, 30}),
+    "5m": frozenset({1, 7, 30}),
+    "15m": frozenset({1, 7, 30}),
+    "30m": frozenset({1, 7, 30}),
+    "1h": frozenset({1, 7, 30, 90, 180, 365}),
+    "1d": frozenset({1, 7, 30, 365, 1095, 1827}),
+}
+CHART_DEFAULT_DAYS: dict[BarGranularity, int] = {
+    "1m": 1,
+    "5m": 1,
+    "15m": 1,
+    "30m": 1,
+    "1h": 365,
+    "1d": 1827,
+}
+
 
 @dataclass(frozen=True)
 class WatchSnapshot:
@@ -160,7 +178,8 @@ class MarketWatchService:
             not isinstance(instrument_id, str)
             or not 1 <= len(instrument_id) <= 256
             or granularity not in ("1m", "5m", "15m", "30m", "1h", "1d")
-            or days not in (1, 7, 30)
+            or type(days) is not int
+            or days not in CHART_WINDOWS[granularity]
         ):
             raise PortError(ErrorCode.INVALID_INPUT, "invalid chart query")
         if self._market is None:

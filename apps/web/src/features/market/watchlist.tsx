@@ -153,6 +153,9 @@ export function MarketWatch({
   const [chartInstrumentId, setChartInstrumentId] = useState<string | null>(
     null,
   );
+  const [chartPreferredGranularity, setChartPreferredGranularity] = useState<
+    string | undefined
+  >(initialGranularity);
   const [dismissedInitial, setDismissedInitial] = useState(false);
   const [snapshotResult, setSnapshotResult] = useState<{
     key: string;
@@ -417,7 +420,8 @@ export function MarketWatch({
           </span>
         </div>
         <p className="page-description">
-          直接选择任意已发布的股票、周期和冻结版本查看图表，不需要先加入自选或手工输入代码。财务与事件数据在数据管理中浏览。
+          直接选择股票即可查看 K
+          线，默认优先日线；列表中仅标注已发布的日线、分钟线可用状态，进入图表后再切换周期。财务与事件数据在数据管理中浏览。
         </p>
         <div className="market-download-tools">
           <label>
@@ -456,23 +460,32 @@ export function MarketWatch({
                 key={item.instrumentId}
                 data-market-instrument={item.instrumentId}
               >
-                <div>
+                <button
+                  className="market-download-instrument"
+                  type="button"
+                  aria-label={`查看 ${item.instrumentId} ${item.name} K 线图`}
+                  onClick={() => {
+                    setDismissedInitial(true);
+                    setChartPreferredGranularity("1d");
+                    setChartInstrumentId(item.instrumentId);
+                  }}
+                >
                   <strong>{item.instrumentId}</strong>
                   <span>{item.name}</span>
-                </div>
+                  <small>查看 K 线图</small>
+                </button>
                 <div className="market-period-links">
                   {item.periods.map((period) => (
-                    <Link
+                    <span
                       className="market-period-link"
                       key={period.granularity}
-                      href={`/workspace/market?instrument=${encodeURIComponent(item.instrumentId)}&granularity=${encodeURIComponent(period.granularity)}&dataset_id=${encodeURIComponent(period.datasetId)}`}
                       title={`${shortDate(period.start)} 至 ${shortDate(period.end)} · 冻结数据集 ${period.datasetId}`}
                     >
                       <strong>
                         {periodLabels[period.granularity] ?? period.granularity}
                       </strong>
                       <small>{shortDate(period.end)}</small>
-                    </Link>
+                    </span>
                   ))}
                 </div>
               </article>
@@ -557,7 +570,7 @@ export function MarketWatch({
                 ? initialDatasetId
                 : undefined
             }
-            preferredGranularity={initialGranularity}
+            preferredGranularity={chartPreferredGranularity}
             availableGranularities={chartAvailability.periods}
             instrumentId={activeChartInstrumentId}
             name={byId.get(activeChartInstrumentId)?.name ?? ""}
@@ -706,6 +719,7 @@ export function MarketWatch({
                           aria-label={`显示 ${id} K 线图`}
                           onClick={() => {
                             setDismissedInitial(true);
+                            setChartPreferredGranularity("1d");
                             setChartInstrumentId(id);
                           }}
                         >

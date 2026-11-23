@@ -1,5 +1,6 @@
 import { workspaceInstrumentNames } from "../data/collector-server";
 import { workspaceResearchDatasets } from "../data/research-server";
+import { isChartWindow, isMarketGranularity } from "../market/chart-windows";
 import "server-only";
 import { readSession } from "./session-access";
 import { ROLE_NAMES, type PublicWorkspace } from "./public";
@@ -1904,8 +1905,8 @@ export async function workspaceMarketChart(
     instrumentId.trim().length === 0 ||
     instrumentId.length > 256 ||
     /[\u0000-\u001f\u007f]/.test(instrumentId) ||
-    !["1m", "5m", "15m", "30m", "1h", "1d"].includes(granularity) ||
-    ![1, 7, 30].includes(days) ||
+    !isMarketGranularity(granularity) ||
+    !isChartWindow(granularity, days) ||
     (datasetId !== undefined &&
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         datasetId,

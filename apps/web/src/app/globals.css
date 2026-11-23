@@ -2069,19 +2069,33 @@ main {
 .market-download-row:last-child {
   border-bottom: 0;
 }
-.market-download-row > div:first-child {
+.market-download-instrument {
   display: grid;
+  justify-items: start;
   gap: 4px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
 }
-.market-download-row > div:first-child strong {
+.market-download-instrument strong {
   font:
     600 12px/1.4 "SFMono-Regular",
     Consolas,
     monospace;
 }
-.market-download-row > div:first-child span {
+.market-download-instrument span {
   color: var(--muted);
   font-size: 11px;
+}
+.market-download-instrument small {
+  color: var(--accent);
+  font-size: 9px;
+}
+.market-download-instrument:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 .market-period-links {
   display: flex;
@@ -2100,10 +2114,6 @@ main {
   transition:
     border-color 120ms,
     background 120ms;
-}
-.market-period-link:hover {
-  border-color: #436f64;
-  background: #7be0bb0a;
 }
 .market-period-link strong {
   color: var(--text);
@@ -2341,6 +2351,7 @@ main {
 }
 .market-chart-legend {
   justify-content: flex-start;
+  flex-wrap: wrap;
   color: var(--muted);
   font-size: 9px;
   padding: 3px 0 9px;
@@ -2368,9 +2379,59 @@ main {
   border-radius: 6px;
   background: #0c131a;
 }
+.market-chart-canvas {
+  position: relative;
+}
+.market-chart-tooltip {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  width: 226px;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid #3a4b5b;
+  border-radius: 6px;
+  color: var(--text);
+  background: #0b141ce8;
+  box-shadow: 0 8px 24px #0008;
+  font-size: 10px;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+.market-chart-tooltip strong {
+  color: var(--secondary);
+  font-size: 10px;
+  font-weight: 550;
+}
+.market-chart-tooltip-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+}
+.market-chart-tooltip-grid span,
+.market-chart-tooltip-meta span {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.market-chart-tooltip-meta {
+  display: grid;
+  gap: 5px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-subtle);
+}
+.market-chart-tooltip small {
+  color: var(--muted);
+}
+.market-chart-tooltip .positive {
+  color: var(--accent);
+}
+.market-chart-tooltip .negative {
+  color: var(--danger);
+}
 .market-candles {
   display: block;
-  width: 100%;
   min-width: 650px;
   height: 350px;
 }
@@ -2390,6 +2451,17 @@ main {
 .chart-gap-label {
   fill: #e5c98f;
   font-size: 10px;
+}
+.chart-crosshair {
+  stroke: #d8e4ef;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.chart-crosshair-dot {
+  fill: #f4c36b;
+  stroke: #0c131a;
+  stroke-width: 1.5;
 }
 .indicator-line {
   fill: none;
@@ -6082,7 +6154,7 @@ h2 {
 .data-row-main small,
 .metric-label,
 .market-download-tools label,
-.market-download-row > div:first-child span,
+.market-download-instrument span,
 .market-period-link strong,
 .market-table th,
 .market-table td,
@@ -6127,7 +6199,7 @@ h2 {
 .error-state p {
   font-size: var(--text-meta);
 }
-.market-download-row > div:first-child strong {
+.market-download-instrument strong {
   font-size: 13px;
 }
 .campaign-panel .page-description {
