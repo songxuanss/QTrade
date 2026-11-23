@@ -29,6 +29,32 @@ test("published datasets are selectable without a watchlist or typed code", asyn
   expect(
     await page.evaluate(() => document.body.scrollWidth <= innerWidth),
   ).toBe(true);
+  // The open chart lives in the URL so refresh and SSO return restore it.
+  await expect(page).toHaveURL(/instrument=MOCK%3AABC/);
+  await expect(page).toHaveURL(/granularity=1m/);
+  await expect(page).toHaveURL(/days=1/);
+  await page.reload();
+  await expect(page.locator("#market-chart-heading")).toContainText("MOCK:ABC");
+  await expect(
+    page.locator("[aria-label='图表周期'] button[aria-pressed='true']"),
+  ).toHaveText("1m");
+  await expect(
+    page.locator("[aria-label='显示范围'] button[aria-pressed='true']"),
+  ).toHaveText("1 日");
+  // An explicit window choice survives refresh too.
+  await page
+    .locator("[aria-label='显示范围'] button", { hasText: /^1 周$/ })
+    .click();
+  await expect(page).toHaveURL(/days=7/);
+  await page.reload();
+  await expect(
+    page.locator("[aria-label='显示范围'] button[aria-pressed='true']"),
+  ).toHaveText("1 周");
+  // Closing the chart removes its state from the URL.
+  await page.getByRole("button", { name: "关闭图表" }).click();
+  await expect(page).toHaveURL(/\/workspace\/market$/);
+  await catalog.getByRole("button", { name: /查看 MOCK:ABC/ }).click();
+  await expect(page.locator("#market-chart-heading")).toContainText("MOCK:ABC");
   // The fixture fails 1h chart queries; the unavailable state must stay
   // explainable instead of silently showing an empty chart.
   await page

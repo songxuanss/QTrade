@@ -16,6 +16,7 @@ import type {
 } from "../auth/server";
 import { loadMarketSnapshots } from "../../app/workspace/market-watch-actions";
 import { MarketChart } from "./chart";
+import { clearChartSearchParams } from "./chart-windows";
 import { MarketStreamStatus } from "./stream-status";
 
 type Column = "market" | "exchange" | "price" | "change" | "volume";
@@ -127,6 +128,7 @@ export function MarketWatch({
   initialInstrumentId,
   initialGranularity,
   initialDatasetId,
+  initialDays,
 }: {
   instruments: MarketInstrument[];
   datasets: BacktestDatasetInfo[];
@@ -136,6 +138,7 @@ export function MarketWatch({
   initialInstrumentId?: string;
   initialGranularity?: string;
   initialDatasetId?: string;
+  initialDays?: string;
 }) {
   const storageKey = `${STORAGE_KEY}:${stream?.workspaceId ?? "unscoped"}`;
   const readPreferences = useCallback(
@@ -156,6 +159,9 @@ export function MarketWatch({
   const [chartPreferredGranularity, setChartPreferredGranularity] = useState<
     string | undefined
   >(initialGranularity);
+  // Bumped on every stock-entry click so re-selecting the already-open
+  // stock remounts the chart daily-first instead of keeping a stale period.
+  const [chartOpenSeq, setChartOpenSeq] = useState(0);
   const [dismissedInitial, setDismissedInitial] = useState(false);
   const [snapshotResult, setSnapshotResult] = useState<{
     key: string;
@@ -467,6 +473,7 @@ export function MarketWatch({
                   onClick={() => {
                     setDismissedInitial(true);
                     setChartPreferredGranularity("1d");
+                    setChartOpenSeq((seq) => seq + 1);
                     setChartInstrumentId(item.instrumentId);
                   }}
                 >
@@ -564,13 +571,20 @@ export function MarketWatch({
         chartAvailability.id === activeChartInstrumentId &&
         !chartAvailability.error && (
           <MarketChart
-            key={`${activeChartInstrumentId}/${activeChartInstrumentId === initialInstrumentId ? (initialDatasetId ?? "latest") : "latest"}`}
+            key={`${activeChartInstrumentId}/${chartInstrumentId === null && activeChartInstrumentId === initialInstrumentId ? (initialDatasetId ?? "latest") : "latest"}/${chartOpenSeq}`}
             datasetId={
+              chartInstrumentId === null &&
               activeChartInstrumentId === initialInstrumentId
                 ? initialDatasetId
                 : undefined
             }
             preferredGranularity={chartPreferredGranularity}
+            initialDays={
+              chartInstrumentId === null &&
+              activeChartInstrumentId === initialInstrumentId
+                ? initialDays
+                : undefined
+            }
             availableGranularities={chartAvailability.periods}
             instrumentId={activeChartInstrumentId}
             name={byId.get(activeChartInstrumentId)?.name ?? ""}
@@ -580,6 +594,9 @@ export function MarketWatch({
             onClose={() => {
               setChartInstrumentId(null);
               setDismissedInitial(true);
+              const url = new URL(location.href);
+              clearChartSearchParams(url.searchParams);
+              history.replaceState(null, "", url);
             }}
           />
         )}
@@ -720,6 +737,7 @@ export function MarketWatch({
                           onClick={() => {
                             setDismissedInitial(true);
                             setChartPreferredGranularity("1d");
+                            setChartOpenSeq((seq) => seq + 1);
                             setChartInstrumentId(id);
                           }}
                         >

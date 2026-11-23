@@ -175,6 +175,7 @@ export default async function WorkspaceSection({
     instrument?: string;
     granularity?: string;
     dataset_id?: string;
+    days?: string;
     event_id?: string;
     strategy_id?: string;
     version?: string;
@@ -229,6 +230,18 @@ export default async function WorkspaceSection({
     } else if (section === "backtests") {
       for (const key of ["dataset_id", "strategy_id", "version"] as const)
         if (query[key]) navigationQuery.set(key, query[key].slice(0, 40));
+    } else if (section === "market") {
+      // Preserve the open chart across the SSO round-trip; the client
+      // re-validates granularity/days against the period whitelist.
+      const limits = {
+        instrument: 256,
+        granularity: 8,
+        days: 4,
+        dataset_id: 36,
+      } as const;
+      for (const key of Object.keys(limits) as (keyof typeof limits)[])
+        if (query[key])
+          navigationQuery.set(key, query[key].slice(0, limits[key]));
     }
     const target =
       item.href + (navigationQuery.size ? `?${navigationQuery}` : "");
@@ -443,6 +456,7 @@ export default async function WorkspaceSection({
         initialInstrumentId={query.instrument}
         initialGranularity={query.granularity}
         initialDatasetId={query.dataset_id}
+        initialDays={query.days}
       />
     );
   }

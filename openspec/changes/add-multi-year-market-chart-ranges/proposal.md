@@ -25,6 +25,8 @@
   内缺失 Bar；日线保留多日阈值并以对冲文案披露长间隔，链接数据质量页。
 - 已下载列表改为“选股票”入口：周期只作为可用状态标签；打开图表默认优先日线，
   无日线时按 1h/30m/15m/5m/1m 回退，图表内仍可切换周期。
+- 打开的图表状态（标的/周期/窗口/冻结版本）写入 URL 查询参数：刷新、重开与
+  SSO 重新登录返回恢复同一状态；非法窗口参数落到周期默认；关闭图表清除参数。
 
 ## Capabilities
 
@@ -39,9 +41,10 @@
 
 ## Impact
 
-- Web：`apps/web/src/features/market/chart.tsx`、`chart-windows.ts` 窗口纯函数、
-  `chart-gaps.ts` 缺口规则、`watchlist.tsx` 选股入口与 Vitest；
-  `apps/web/src/features/auth/server.ts` 的 BFF 参数校验；图表样式。
+- Web：`apps/web/src/features/market/chart.tsx`、`chart-windows.ts` 窗口与 URL
+  纯函数、`chart-gaps.ts` 缺口规则、`watchlist.tsx` 选股入口与 Vitest；
+  `apps/web/src/features/auth/server.ts` 的 BFF 参数校验；
+  `apps/web/src/app/workspace/[section]/page.tsx` 的参数解析与登录回跳；图表样式。
 - API：`apps/api/src/qtrade_api/market_watch.py` 与
   `packages/application/src/qtrade_application/market_watch.py`。
 - 测试：API 窗口允许/拒绝、BFF 校验、图表默认窗口与周期切换、缺口规则、

@@ -11,7 +11,9 @@ import {
   chartPixelWidth,
   defaultChartDays,
   marketGranularities,
+  parseChartDays,
   resolveChartDays,
+  setChartSearchParams,
   type MarketGranularity,
 } from "./chart-windows";
 import { formatChartGap, isUnexpectedChartGap } from "./chart-gaps";
@@ -22,6 +24,7 @@ export function MarketChart({
   pricePrecision,
   availableGranularities = [],
   preferredGranularity,
+  initialDays,
   datasetId,
   onClose,
 }: {
@@ -30,6 +33,7 @@ export function MarketChart({
   pricePrecision: number;
   availableGranularities?: string[];
   preferredGranularity?: string;
+  initialDays?: string;
   datasetId?: string;
   onClose: () => void;
 }) {
@@ -44,7 +48,11 @@ export function MarketChart({
     "1m";
   const [granularity, setGranularity] =
     useState<MarketGranularity>(defaultGranularity);
-  const [days, setDays] = useState(defaultChartDays(defaultGranularity));
+  const [days, setDays] = useState(
+    () =>
+      parseChartDays(initialDays, defaultGranularity) ??
+      defaultChartDays(defaultGranularity),
+  );
   const [result, setResult] = useState<{
     key: string;
     bars: MarketChartBar[];
@@ -75,6 +83,22 @@ export function MarketChart({
       current = false;
     };
   }, [instrumentId, granularity, days, datasetId, key]);
+
+  // Mirror the open chart into the URL so refresh, reopen and the SSO
+  // return path restore the same instrument, period and window. Native
+  // replaceState integrates with the Next router without a server refetch,
+  // so switching windows stays a shallow update. The parent clears these
+  // params when the chart closes.
+  useEffect(() => {
+    const url = new URL(location.href);
+    setChartSearchParams(url.searchParams, {
+      instrumentId,
+      granularity,
+      days,
+      datasetId,
+    });
+    history.replaceState(null, "", url);
+  }, [instrumentId, granularity, days, datasetId]);
 
   const bars = useMemo(
     () => (result.key === key ? result.bars : []),
@@ -221,7 +245,7 @@ export function MarketChart({
           当前查看冻结发布版本。{" "}
           <code style={{ overflowWrap: "anywhere" }}>{datasetId}</code>{" "}
           <Link
-            href={`/workspace/market?instrument=${encodeURIComponent(instrumentId)}&granularity=${granularity}`}
+            href={`/workspace/market?instrument=${encodeURIComponent(instrumentId)}&granularity=${granularity}&days=${days}`}
           >
             查看最新行情
           </Link>
