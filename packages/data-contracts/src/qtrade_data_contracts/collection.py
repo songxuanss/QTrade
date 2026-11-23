@@ -26,7 +26,9 @@ from .planning import CollectionCostEstimate, CollectionPlanGuard
 CollectionPeriod = Literal["1m", "5m", "15m", "30m", "1h", "1d"]
 DatasetKind = Literal["bars", "factors"]
 AssetKind = Literal["stock", "index", "etf", "future", "crypto"]
-RawPayloadKind = Literal["calendar", "history", "cached_history", "factor_history", "http_response"]
+RawPayloadKind = Literal[
+    "calendar", "history", "cached_history", "factor_history", "http_response", "latest"
+]
 
 
 class CollectionRawCapture(DataContract):

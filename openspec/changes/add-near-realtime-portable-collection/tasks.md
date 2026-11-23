@@ -13,8 +13,8 @@
 
 ## 3. 来源适配器（adapters/mairui、adapters/data_mairui）
 
-- [ ] 3.1 实现 latest bar 方法（含 Pro 1m 路径）并复用既有 bar 转换；验证：适配器契约测试以探测样本形状为 fixture 通过，真实样本交叉核对记录在证据目录
-- [ ] 3.2 盘中发布窗口证据与 history 定稿/补缺范围语义；验证：测试覆盖定稿以 history 为权威、补缺范围半开 UTC 口径
+- [x] 3.1 实现 latest bar 方法（含 Pro 1m 路径）并复用既有 bar 转换；验证：适配器契约测试以探测样本形状为 fixture 通过，真实样本交叉核对记录在证据目录
+- [x] 3.2 盘中发布窗口证据与 history 定稿/补缺范围语义；验证：测试覆盖定稿以 history 为权威、补缺范围半开 UTC 口径
 
 ## 4. 归档与幂等（apps/collector）
 

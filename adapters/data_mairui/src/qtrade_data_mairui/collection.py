@@ -33,6 +33,7 @@ from qtrade_data_core.default_range import DefaultRange, natural_year_range
 from qtrade_data_core.normalization_input import PreparedCapture
 from qtrade_data_core.planning import TimePartition
 from qtrade_data_core.ports import DataFailure
+from qtrade_data_core.schedule_policy import CompletedBarLag
 from qtrade_data_core.usage_execution import UsageAttempt, UsageGate
 
 from .bounded_http import BoundedHttpClient, TransportFailure
@@ -42,6 +43,8 @@ from .normalization import normalize as normalize_input
 from .response_json import decode_response
 
 PERIODS = {"1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "1d": "d"}
+# Vendor-declared exchange windows; the core never assumes A-share sessions.
+A_SHARE_SESSIONS = ((time(9, 30), time(11, 30)), (time(13, 0), time(15, 0)))
 logger = logging.getLogger(__name__)
 
 
@@ -61,6 +64,8 @@ def request_classification(path: str) -> tuple[str, int]:
     # ordinary unadjusted bar collection stream.
     if re.fullmatch(r"(hsstock|bj)/history/[0-9]{6}(\.(SH|SZ|BJ))?/d/(f|fr|b|br)", path):
         return "research.data", 1
+    if re.fullmatch(r"(hsstock|hsindex|bj)(/pro)?/latest/.+", path):
+        return "bars.latest", 1
     return "bars.history", 1
 
 
@@ -92,8 +97,10 @@ class MaiRuiCollection:
         partition_max_days: int = 0,
         usage: UsageGate | None = None,
         request_timeout_seconds: float = 90,
+        intraday_lag: CompletedBarLag | None = None,
     ):
         self.licence, self.pro, self.cache, self.pace = licence, pro, cache, pace
+        self.intraday_lag = intraday_lag
         if type(partition_max_days) is not int or partition_max_days < 0:
             raise ValueError("invalid configured partition days")
         self.partition_max_days = partition_max_days
@@ -144,6 +151,65 @@ class MaiRuiCollection:
             release_time=time(17, 10),
             basis="https://www.mairuiapi.com/hsdata#history: daily estimated complete 17:10",
         )
+
+    def trading_days(self, year: int) -> tuple[date, ...]:
+        return tuple(date.fromisoformat(day) for day in self._calendar(year))
+
+    def sessions(self, day: date) -> tuple[tuple[time, time], ...]:
+        if day not in self.trading_days(day.year):
+            return ()
+        return A_SHARE_SESSIONS
+
+    def completed_bar_lag(self, source: str, granularity: str) -> CompletedBarLag | None:
+        """Lag evidence is operator-frozen from live probes; None keeps it blocked."""
+        if source not in {"mairui.history.bars", "mairui.pro.bars"}:
+            return None
+        if granularity not in MINUTES or granularity == "1d":
+            return None
+        if granularity == "1m" and not self.pro:
+            return None
+        return self.intraday_lag
+
+    def fetch_latest(
+        self,
+        part: CollectionPart,
+        *,
+        capture: RawCapture | None = None,
+        prepared: PreparedCapture | None = None,
+    ) -> CollectionResult:
+        """Latest-bar endpoint for intraday polling and finalization cross-check.
+
+        Rows reuse the ordinary bar transformation; the half-open part range
+        selects which of the returned bars belong to this collection window.
+        """
+        instrument, index = self._symbol(part.instrument_id)
+        period = part.request.granularity
+        if period not in MINUTES or period == "1d":
+            raise DataFailure("unsupported")
+        root = "hsindex" if index else "bj" if instrument.endswith(".BJ") else "hsstock"
+        prefix = root + ("/pro" if period == "1m" else "")
+        path = f"{prefix}/latest/{instrument}/{PERIODS[period]}" + ("" if index else "/n")
+        payload = self._get(path, {"lt": "5"}, capture=capture)
+        if capture:
+            capture("latest", payload)
+        rows = self._rows(payload)
+        if not rows:
+            raise DataFailure("unavailable")
+        calendar = self._calendar(part.start.astimezone(ZONE).year, capture)
+        frozen = BarNormalizationInput.model_validate_json(
+            json.dumps(
+                {
+                    "kind": "bars",
+                    "slices": [{"start": part.start, "end": part.end, "rows": rows}],
+                    "calendar_days": sorted(set(calendar)),
+                    "fetch_mechanisms": ["latest"],
+                },
+                default=str,
+            )
+        )
+        if prepared:
+            prepared(frozen)
+        return self.normalize(part, frozen)
 
     def partitions(
         self, request: CollectionJobRequest, start: datetime, end: datetime
