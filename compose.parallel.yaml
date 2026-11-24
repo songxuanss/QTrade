@@ -1,0 +1,61 @@
+# Parallel verification deployment of THIS tree, isolated from the QTrade_v1
+# stack: separate compose project (volumes/network), shifted loopback ports.
+# App services use host networking (proven local-auth pattern) because the SSO
+# and the parallel collector bind loopback only; data services publish loopback
+# ports for them. Usage:
+#   docker compose -p qtrade-intraday -f compose.yaml -f compose.parallel.yaml up -d --build
+services:
+  postgres:
+    ports: ["127.0.0.1:15438:5432"]
+  market-db:
+    ports: ["127.0.0.1:15439:5432"]
+  valkey:
+    ports: ["127.0.0.1:16380:6379"]
+  object-store:
+    ports: ["127.0.0.1:19000:9000"]
+
+  api:
+    network_mode: host
+    ports: !reset []
+    command: ["uvicorn", "qtrade_api.main:app", "--host", "127.0.0.1", "--port", "18001", "--no-access-log"]
+    environment:
+      QTRADE_PUBLIC_ORIGIN: http://127.0.0.1:13001
+      QTRADE_COLLECTOR_URL: http://127.0.0.1:18101
+      QTRADE_COLLECTOR_ALLOW_HTTP: "true"
+      QTRADE_OIDC_ISSUER: http://127.0.0.1:3121
+      QTRADE_OIDC_CLIENT_ID: ${QTRADE_OIDC_CLIENT_ID:-}
+      QTRADE_OIDC_CLIENT_SECRET: ${QTRADE_OIDC_CLIENT_SECRET:-}
+      QTRADE_OIDC_TRANSACTION_KEY: ${QTRADE_OIDC_TRANSACTION_KEY:-}
+      QTRADE_OIDC_ALLOW_HTTP: "true"
+      QTRADE_BFF_SECRET: ${QTRADE_BFF_SECRET:-}
+      QTRADE_SESSION_PRIMARY_KEY: verification
+      QTRADE_SESSION_KEYS_JSON: ${QTRADE_SESSION_KEYS_JSON:-}
+      QTRADE_INSECURE_LOCAL_COOKIES: "true"
+      DATABASE_URL: postgresql://qtrade:qtrade-local-only@127.0.0.1:15438/qtrade
+      MARKET_DATABASE_URL: postgresql://qtrade:qtrade-market-local-only@127.0.0.1:15439/qtrade_market
+      REDIS_URL: redis://127.0.0.1:16380/0
+      OBJECT_STORE_URL: http://127.0.0.1:19000
+
+  worker:
+    network_mode: host
+    environment:
+      QTRADE_PUBLIC_ORIGIN: http://127.0.0.1:13001
+      QTRADE_COLLECTOR_URL: http://127.0.0.1:18101
+      QTRADE_COLLECTOR_ALLOW_HTTP: "true"
+      DATABASE_URL: postgresql://qtrade:qtrade-local-only@127.0.0.1:15438/qtrade
+      MARKET_DATABASE_URL: postgresql://qtrade:qtrade-market-local-only@127.0.0.1:15439/qtrade_market
+      REDIS_URL: redis://127.0.0.1:16380/0
+      OBJECT_STORE_URL: http://127.0.0.1:19000
+
+  web:
+    network_mode: host
+    ports: !reset []
+    environment:
+      HOSTNAME: 127.0.0.1
+      PORT: "13001"
+      QTRADE_API_ORIGIN: http://127.0.0.1:18001
+      QTRADE_OIDC_ISSUER: http://127.0.0.1:3121
+      QTRADE_PUBLIC_ORIGIN: http://127.0.0.1:13001
+      QTRADE_API_PUBLIC_ORIGIN: http://127.0.0.1:18001
+      QTRADE_OIDC_ALLOW_HTTP: "true"
+      QTRADE_INSECURE_LOCAL_COOKIES: "true"
