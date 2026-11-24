@@ -70,6 +70,12 @@
 - `hsrl/ssjy/all`：两次尝试（间隔 >60s）均 429 且无 Retry-After 头，**权限未验证，停止重试**；报价 lane 二期如需全市场，须先取得权限证据。`hsrl/ssjy_more`：200，快照字段可用（报价 lane 二期）。
 - 限流响应头：各探测均无 rate-limit 头，**证书档位无 API 证据**，pace 提升前须在证书控制台确认档位；在此之前盘中 pace 取保守值。
 
+#### 盘中探测证据（2026-11-24 下午盘，600519.SH，样本存 `.tools/data-probe`）
+
+- `hsstock/latest/.../5/n` **返回当前未收盘 bar**（label 为区间末，超前墙钟）；策略的已收盘过滤（bar_end ≤ now − lag）按设计排除它。
+- 跨 14:10:00 边界采样：14:05–14:10 bar 于 **14:10:17.1 首次出现 → 供应商已收盘 bar 滞后 ≈17.1s**；建议值 47s（+30s 余量），部署取整 **`COLLECTOR_INTRADAY_LAG_SECONDS=60`**，basis 指向 `intraday-lag-60bf3f9c19e1b128.json`。
+- 5m bar 在周期结束后 ~17s 可用，盘中节奏按粒度周期轮询即可；证据文件 `intraday-lag-*.json`（4 次采样序列，含冷启动修正）。
+
 ## Risks / Trade-offs
 
 - [latest 语义/滞后与文档不符] → 探测先行，证据前阻塞；定稿以 history 为权威兜底。
