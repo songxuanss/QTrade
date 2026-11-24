@@ -158,6 +158,12 @@ class IntradayFinalizer:
             (f"盘中观察缺口 {len(missing)} 根，定稿以历史接口为准",) if missing else ()
         )
         publication = self.archive.publish(part, result)
+        # Register the finalized part so it enters the delivery inventory and
+        # the ordinary idempotent import chain; files alone are not deliverable.
+        self.repository.submit(
+            part.job_id, request, (part,), (), {instrument_id: instrument_name}
+        )
+        self.repository.complete(part, publication)
         return FinalizationReport(
             publication=publication,
             matched=len(provisional),

@@ -44,7 +44,7 @@ from qtrade_data_core.freshness_health import FreshnessHealth
 from qtrade_data_core.freshness_refresh import FreshnessRefresh
 from qtrade_data_core.freshness_store import FreshnessSnapshots
 from qtrade_data_core.freshness_watch import FreshnessWatches, FreshnessWatchRunner
-from qtrade_data_core.intraday_finalization import IntradayFinalizer
+from qtrade_data_core.intraday_finalization import FinalizationReport, IntradayFinalizer
 from qtrade_data_core.intraday_freshness import IntradayFreshnessRunner
 from qtrade_data_core.ports import DataFailure
 from qtrade_data_core.research import ResearchService
@@ -389,6 +389,14 @@ def create_app() -> FastAPI:
                 return True
         return False
 
+    def _finalize_scoped(
+        actor: UUID, scope: UUID, finalizer: IntradayFinalizer, **kwargs: Any
+    ) -> FinalizationReport:
+        # Scoped provider operations fail closed without a usage identity; the
+        # finalization fetch must run inside the schedule's actor/scope context.
+        with usage_scope(actor, scope):
+            return finalizer.finalize(**kwargs)
+
     async def finalize_intraday() -> None:
         # Post-close reconciliation: history is authoritative, conflicts fail
         # closed with raw evidence retained; gaps are disclosed, not hidden.
@@ -432,7 +440,10 @@ def create_app() -> FastAPI:
                                 continue
                             report = await asyncio.to_thread(
                                 partial(
-                                    finalizer.finalize,
+                                    _finalize_scoped,
+                                    draft.actor_id,
+                                    draft.scope_id,
+                                    finalizer,
                                     scope_id=draft.scope_id,
                                     actor_id=draft.actor_id,
                                     instrument_id=instrument,

@@ -1,7 +1,7 @@
 """Finalization: history authority, bar-by-bar reconciliation, fail-closed conflicts."""
 
 from dataclasses import replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -107,7 +107,11 @@ def setup(
         result = adapter.fetch(part)
         archive.publish(part, result)
         parts.append(replace(part, state="completed"))
-    repository = SimpleNamespace(coverage=lambda prototype: tuple(parts))
+    repository = SimpleNamespace(
+        coverage=lambda prototype: tuple(parts),
+        submit=lambda *a, **k: {},
+        complete=lambda *a, **k: None,
+    )
     finalizer = IntradayFinalizer(
         provider(
             tmp_path,
@@ -155,3 +159,59 @@ def test_empty_history_is_not_finalized(tmp_path):
     finalizer, scope, actor = setup(tmp_path, history_rows=[])
     with pytest.raises(DataFailure, match="unavailable"):
         finalize(finalizer, scope, actor)
+
+def test_finalization_fails_closed_without_usage_scope(tmp_path):
+    from qtrade_data_core.usage import UsageLease, UsagePolicy
+    from qtrade_data_core.usage_execution import UsageGate, usage_scope
+
+    class FakeLedger:
+        def reserve(self, request, policy, now):
+            return UsageLease(
+                request=request,
+                token=uuid4(),
+                day=now.date(),
+                lease_until=now + timedelta(seconds=60),
+                newly_reserved=True,
+                state="reserved",
+            )
+
+        def finish(self, lease, result, now):
+            pass
+
+    def handle(request):
+        if "tcalendar" in request.url.path:
+            return httpx.Response(200, json=[DAY.strftime("%Y%m%d")])
+        return httpx.Response(200, json=[row(label) for label in LABELS])
+
+    gated = MaiRuiCollection(
+        "fixture-key",
+        cache=tmp_path / "gated",
+        client=httpx.Client(transport=httpx.MockTransport(handle)),
+        usage=UsageGate(FakeLedger(), "mairui", UsagePolicy(10000, 2000, 4, 2)),
+    )
+    archive = FileCollectionArchive(tmp_path / "archives")
+    repository = SimpleNamespace(
+        coverage=lambda prototype: (),
+        submit=lambda *a, **k: {},
+        complete=lambda *a, **k: None,
+    )
+    finalizer = IntradayFinalizer(gated, archive, repository)
+    scope, actor = uuid4(), uuid4()
+    kwargs = dict(
+        scope_id=scope,
+        actor_id=actor,
+        instrument_id="600519.SH",
+        instrument_name="贵州茅台",
+        source="mairui.history.bars",
+        granularity="5m",
+        mapping_version="mairui.history-bars.v3",
+        day=DAY,
+        timezone="Asia/Shanghai",
+        sessions=SESSIONS,
+    )
+    with pytest.raises(DataFailure, match="unavailable"):
+        finalizer.finalize(**kwargs)
+    with usage_scope(actor, scope):
+        report = finalizer.finalize(**kwargs)
+    assert report.publication is not None
+    assert len(report.missing) == 12
