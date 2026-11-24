@@ -2,6 +2,7 @@ name: qtrade-collector
 
 services:
   collector-db:
+    mem_limit: 256m
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: collector
@@ -19,6 +20,7 @@ services:
       options: {max-size: "20m", max-file: "5"}
 
   collector:
+    mem_limit: 512m
     build:
       context: .
       dockerfile: Dockerfile.collector

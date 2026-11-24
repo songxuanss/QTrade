@@ -6,15 +6,20 @@
 #   docker compose -p qtrade-intraday -f compose.yaml -f compose.parallel.yaml up -d --build
 services:
   postgres:
+    mem_limit: 512m
     ports: ["127.0.0.1:15438:5432"]
   market-db:
+    mem_limit: 1g
     ports: ["127.0.0.1:15439:5432"]
   valkey:
+    mem_limit: 128m
     ports: ["127.0.0.1:16380:6379"]
   object-store:
+    mem_limit: 256m
     ports: ["127.0.0.1:19000:9000"]
 
   api:
+    mem_limit: 768m
     network_mode: host
     ports: !reset []
     command: ["uvicorn", "qtrade_api.main:app", "--host", "127.0.0.1", "--port", "18001", "--no-access-log"]
@@ -37,6 +42,7 @@ services:
       OBJECT_STORE_URL: http://127.0.0.1:19000
 
   worker:
+    mem_limit: 768m
     network_mode: host
     environment:
       QTRADE_PUBLIC_ORIGIN: http://127.0.0.1:13001
@@ -47,7 +53,11 @@ services:
       REDIS_URL: redis://127.0.0.1:16380/0
       OBJECT_STORE_URL: http://127.0.0.1:19000
 
+  realtime:
+    mem_limit: 256m
+
   web:
+    mem_limit: 512m
     network_mode: host
     ports: !reset []
     environment:
