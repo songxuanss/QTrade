@@ -6424,3 +6424,11 @@ h2 {
   font-size: 11.5px;
   line-height: 1.55;
 }
+
+/* Data tables: uniform digit widths for scanable numeric columns. */
+.panel table td,
+.schedule-card .mono,
+.market-table td,
+.backtest-fills-table td {
+  font-variant-numeric: tabular-nums;
+}
