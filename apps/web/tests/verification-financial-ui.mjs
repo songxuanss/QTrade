@@ -6,6 +6,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { trackResearchDownload } from "./research-flow-evidence.mjs";
 
 const origin = "http://127.0.0.1:13000";
+const reportPrefix = process.env.QTRADE_RESEARCH_REPORT_PREFIX ?? "";
+assert(/^[a-z0-9-]*$/.test(reportPrefix));
 const confirmSmall = process.argv.includes("--confirm-small");
 const identity = JSON.parse(readFileSync("../../.tools/sso-local/state.json"));
 const browser = await chromium.launch();
@@ -95,7 +97,7 @@ try {
     .getByRole("heading", { name: "财务采集计划", exact: true })
     .locator("..")
     .screenshot({
-      path: "../../.tools/verification-local/review/research-plan-confirmation-mobile.png",
+      path: `../../.tools/verification-local/review/${reportPrefix}research-plan-confirmation-mobile.png`,
     });
   if (process.argv.includes("--preview-only")) {
     console.log(
@@ -225,7 +227,7 @@ try {
   }
   assert.deepEqual(await finishDownload(), download);
   writeFileSync(
-    `../../.tools/verification-local/review/financial-ui-results${confirmSmall ? "-confirmed" : ""}.json`,
+    `../../.tools/verification-local/review/${reportPrefix}financial-ui-results${confirmSmall ? "-confirmed" : ""}.json`,
     JSON.stringify(
       {
         origin,
@@ -258,7 +260,7 @@ try {
     const panel = activePage.locator("#financial-collection");
     if (await panel.isVisible().catch(() => false)) {
       writeFileSync(
-        "../../.tools/verification-local/review/financial-ui-failure.json",
+        `../../.tools/verification-local/review/${reportPrefix}financial-ui-failure.json`,
         JSON.stringify({
           phase,
           text: (await panel.innerText()).slice(0, 1400),

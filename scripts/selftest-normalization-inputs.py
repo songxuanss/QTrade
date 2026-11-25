@@ -29,6 +29,10 @@ admin = dict(
 groups = [
     [
         "tests/test_normalization_inputs.py",
+        "tests/test_collection_response_failure.py",
+        "tests/test_collection_response_failure_http.py",
+        "tests/test_processing_failure_contract.py",
+        "tests/test_research_bridge.py",
         "tests/test_bar_source_flags.py",
         "tests/test_independent_collection.py",
         "tests/test_collection_quality.py",

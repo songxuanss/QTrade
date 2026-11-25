@@ -4,6 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 const read = (p) => JSON.parse(readFileSync(`../../.tools/${p}`));
+const namespace = process.env.QTRADE_INPUT_REPORT ?? "normalization-input-ui";
+assert(/^[a-z0-9-]+$/.test(namespace));
 const readOnly = process.argv.includes("--read-only");
 const resume = process.argv.includes("--resume");
 const readerMode = process.argv.includes("--reader");
@@ -16,7 +18,7 @@ const root = `http://127.0.0.1:3122/api/v1/workspaces/${scope}/data/collector`;
 const report =
   readOnly || resume
     ? {
-        ...read("verification-local/review/normalization-input-ui.json"),
+        ...read(`verification-local/review/${namespace}.json`),
         read_only: true,
         role: readerMode ? "reader" : "admin",
       }
@@ -26,7 +28,7 @@ const report =
         integration:
           "real SSO/UI/API/Postgres/Worker/MaiRui/RAW/quality/publication/consumer",
       };
-const file = `../../.tools/verification-local/review/normalization-input-ui${readOnly ? (readerMode ? "-reader" : "-read-only") : ""}.json`;
+const file = `../../.tools/verification-local/review/${namespace}${readOnly ? (readerMode ? "-reader" : "-read-only") : ""}.json`;
 const persist = () =>
   writeFileSync(file, JSON.stringify(report, null, 2), { mode: 0o600 });
 const browser = await chromium.launch();
@@ -264,22 +266,33 @@ try {
     run.keyboard_browse = true;
     persist();
     if (kind === "bars") {
-      phase = "frozen chart";
+      phase = "frozen chart keyboard navigation";
       const link = panel
         .getByRole("link", { name: "终端可见 · 查看图表", exact: true })
         .first();
       await link.focus();
       await page.keyboard.press("Enter");
+      phase = "frozen chart heading";
+      // Supplier abbreviations can include current status prefixes (for
+      // example XD). Verify this publication's actual name and identity, never
+      // a hard-coded display string that can change without changing the stock.
+      const expectedName = job.parts[0].publication.instrument_name;
       await expect(page.locator("#market-chart-heading")).toContainText(
-        "农业银行",
+        job.request.instrument_ids[0],
         { timeout: 30000 },
       );
+      await expect(page.locator("#market-chart-heading")).toContainText(
+        expectedName,
+      );
+      run.instrument_name = expectedName;
       assert.equal(
         new URL(page.url()).searchParams.get("dataset_id"),
         job.parts[0].consumer.dataset_id,
       );
+      phase = "frozen chart refresh";
       await page.reload({ timeout: 90000 });
       await expect(page.locator(".market-chart svg")).toBeVisible();
+      phase = "frozen chart API";
       const chart = await page.request.get(
         `http://127.0.0.1:3122/api/v1/workspaces/${scope}/market-watch/chart?instrument_id=601288.SH&granularity=1d&days=30&dataset_id=${job.parts[0].consumer.dataset_id}`,
       );
@@ -340,11 +353,13 @@ try {
   if (
     page &&
     !page.isClosed() &&
-    new URL(page.url()).pathname === "/workspace/data"
+    ["/workspace/data", "/workspace/market"].includes(
+      new URL(page.url()).pathname,
+    )
   )
     await page
       .screenshot({
-        path: "../../.tools/verification-local/review/normalization-input-ui-diagnostic.png",
+        path: `../../.tools/verification-local/review/${namespace}-diagnostic.png`,
       })
       .catch(() => {});
   process.exitCode = 1;

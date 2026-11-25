@@ -8,6 +8,8 @@ export async function trackResearchDownload(
   source,
   expectedRecords,
   selectedScope,
+  resumeRequestId,
+  onObserved,
 ) {
   const api = "http://127.0.0.1:3122";
   const sessionResponse = await page.request.get(`${api}/auth/session`);
@@ -30,13 +32,24 @@ export async function trackResearchDownload(
         async () => {
           const fresh = (await jobs()).filter(
             (job) =>
-              job.request.source === source && !before.has(job.request_id),
+              job.request.source === source &&
+              (resumeRequestId
+                ? job.request_id === resumeRequestId
+                : !before.has(job.request_id)),
           );
           assert(
             fresh.length <= 1,
             "ambiguous new research run: concurrent same-source submission",
           );
           created = fresh[0];
+          // Save only safe task identity before publication/count assertions.
+          // An observer failure must be resumable without another download.
+          if (created && onObserved)
+            onObserved({
+              request_id: created.request_id,
+              state: created.state,
+              publication_id: created.publication_id,
+            });
           return created?.state;
         },
         { timeout: 90000, intervals: [500, 1000] },

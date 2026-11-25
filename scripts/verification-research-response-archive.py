@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -11,10 +13,18 @@ parser.add_argument("--partial", action="store_true", help="Verify controlled in
 partial = parser.parse_args().partial
 suffix = "-partial" if partial else ""
 review = ROOT / ".tools/verification-local/review"
+report_prefix = os.environ.get("QTRADE_RESEARCH_REPORT_PREFIX", "")
+assert re.fullmatch(r"[a-z0-9-]*", report_prefix) is not None
 targets = []
 for kind in ("financial", "distribution"):
-    value = json.loads((review / f"{kind}-ui-results.json").read_text())["download"]
+    report = json.loads((review / f"{report_prefix}{kind}-ui-results.json").read_text())
+    value = report["download"]
     targets.append(value | {"fixture": False})
+    if baseline := report.get("historical_baseline"):
+        original = json.loads((review / f"{kind}-ui-results.json").read_text())["download"]
+        assert original["request_id"] == baseline["request_id"]
+        assert original["records"] == baseline["records"]
+        targets.append(original | {"fixture": False, "historical_baseline": True})
 targets.extend(
     json.loads(
         (ROOT / f".tools/verification-local/research-response{suffix}-fixtures.json").read_text()
@@ -60,6 +70,7 @@ for target in targets:
     assert job['state']=='completed' and str(job['publication_id'])==target['publication_id']
     manifest=repo.manifest(scope,UUID(target['publication_id']))
     assert manifest.content_version==target['content_version']
+    assert manifest.artifact.record_count==target['records']
     assert archive.records(manifest.artifact)
     covered=set()
     for receipt in page.receipts:
@@ -75,6 +86,7 @@ for target in targets:
         covered.add(matches[0].batch_id)
     assert covered=={b.batch_id for b in manifest.artifact.raw_batches}
     results.append(dict(request_id=str(request),fixture=False,receipts=len(page.receipts),
+        historical_baseline=target.get('historical_baseline',False),
         body_hashes_valid=True,raw_link_verified=True,records=manifest.artifact.record_count,
         publication_id=target['publication_id'],content_version=manifest.content_version))
 version='0020_research_responses.sql'
@@ -94,7 +106,7 @@ result = subprocess.run(
 if result.returncode:
     raise SystemExit("Research response archive proof failed; private output withheld")
 proof = json.loads(result.stdout)
-path = review / f"research-response{suffix}-archive-results.json"
+path = review / f"{report_prefix}research-response{suffix}-archive-results.json"
 path.write_text(json.dumps(proof, indent=2))
 path.chmod(0o600)
 print("PASS deployed receipt bytes/SHA, parsed raw binding and immutable publication proof")

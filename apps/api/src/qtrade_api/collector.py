@@ -361,6 +361,16 @@ def collector_router(
     ) -> Any:
         return remote("GET", f"/v1/jobs/{job_id}/parts/{part_id}/processing-failures", access)
 
+    @router.get("/jobs/{job_id}/parts/{part_id}/response-failures")
+    def response_failures(
+        response: Response,
+        job_id: UUID,
+        part_id: UUID,
+        access: Annotated[WorkspaceAccess, Depends(security.workspace(Permission.READ))],
+    ) -> Any:
+        response.headers["Cache-Control"] = "no-store"
+        return remote("GET", f"/v2/jobs/{job_id}/parts/{part_id}/response-failures", access)
+
     @router.get("/jobs/{job_id}/parts/{part_id}/quality")
     def qualities(
         job_id: UUID,

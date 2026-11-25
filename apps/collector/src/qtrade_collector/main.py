@@ -32,6 +32,7 @@ from qtrade_data_contracts.collection_quality import CollectionQualityResult
 from qtrade_data_contracts.factor_catalog import FactorCatalogSnapshot
 from qtrade_data_contracts.planning import CollectionPlanGuard
 from qtrade_data_contracts.processing_failure import CollectionProcessingFailure
+from qtrade_data_contracts.response_failure import CollectionResponseFailure
 from qtrade_data_contracts.schedules import CollectionScheduleDraft, MarketScheduleSelection
 from qtrade_data_contracts.source_profiles import SourceProfileCatalog
 from qtrade_data_contracts.usage import UsageSnapshot
@@ -900,7 +901,29 @@ def create_app() -> FastAPI:
         part_id: UUID,
         identity: Annotated[tuple[UUID, UUID], Depends(subject)],
     ) -> list[CollectionProcessingFailure]:
-        return list(service.processing_failures(*identity, job_id, part_id))
+        # Keep the original v1 endpoint's model stable for existing clients.
+        return [
+            f
+            for f in service.processing_failures(*identity, job_id, part_id)
+            if isinstance(f, CollectionProcessingFailure)
+        ]
+
+    @app.get(
+        "/v2/jobs/{job_id}/parts/{part_id}/response-failures",
+        response_model=list[CollectionResponseFailure],
+    )
+    def response_failures(
+        response: Response,
+        job_id: UUID,
+        part_id: UUID,
+        identity: Annotated[tuple[UUID, UUID], Depends(subject)],
+    ) -> list[CollectionResponseFailure]:
+        response.headers["Cache-Control"] = "no-store"
+        return [
+            f
+            for f in service.processing_failures(*identity, job_id, part_id)
+            if isinstance(f, CollectionResponseFailure)
+        ]
 
     @app.post("/v1/jobs/{job_id}/{action}")
     def control(

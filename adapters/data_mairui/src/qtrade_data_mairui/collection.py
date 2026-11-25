@@ -34,6 +34,7 @@ from qtrade_data_core.default_range import DefaultRange, natural_year_range
 from qtrade_data_core.normalization_input import PreparedCapture
 from qtrade_data_core.planning import TimePartition
 from qtrade_data_core.ports import DataFailure
+from qtrade_data_core.response_failure import ResponseRejected
 from qtrade_data_core.schedule_policy import CompletedBarLag
 from qtrade_data_core.usage_execution import UsageAttempt, UsageGate
 
@@ -347,25 +348,28 @@ class MaiRuiCollection:
                     },
                 )
             if status in {401, 403}:
-                raise DataFailure("unauthorized")
+                raise ResponseRejected("unauthorized", "http_status_rejected")
             if status == 429:
-                raise DataFailure("rate_limited")
+                raise ResponseRejected("rate_limited", "http_status_rejected")
             if status != 200 or len(response.content) > 64_000_000:
-                raise DataFailure("unavailable")
-            data = decode_response(response.content)
+                raise ResponseRejected("unavailable", "http_status_rejected")
+            try:
+                data = decode_response(response.content)
+            except ValueError:
+                raise ResponseRejected("unavailable", "invalid_json") from None
             if isinstance(data, dict):
                 code = data.get("code")
                 # Missing code is a plain data envelope. An explicit code must
                 # be an integer: bool/decimal equality with 0/200 is not proof
                 # of success, and containers must not escape as TypeError.
                 if "code" in data and type(code) is not int:
-                    raise DataFailure("unavailable")
+                    raise ResponseRejected("unverified", "provider_status_rejected")
                 if code in {108, 401, 403}:
-                    raise DataFailure("unauthorized")
+                    raise ResponseRejected("unauthorized", "provider_status_rejected")
                 if code in {429}:
-                    raise DataFailure("rate_limited")
+                    raise ResponseRejected("rate_limited", "provider_status_rejected")
                 if code not in {None, 0, 200}:
-                    raise DataFailure("unavailable")
+                    raise ResponseRejected("unavailable", "provider_status_rejected")
             error_code = None
             return data
         except DataFailure as error:
