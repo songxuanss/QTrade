@@ -358,7 +358,10 @@ export function CollectorPanel({
     setBusy(true);
     setError("");
     try {
-      const result = await readCollectorDefaultRange(source.source, period);
+      const result = await readCollectorDefaultRange(
+        source.source,
+        kind === "factors" ? "1d" : period,
+      );
       if (selectionRevision.current !== revision) return;
       if (result.range) {
         setFirst(result.range.first);

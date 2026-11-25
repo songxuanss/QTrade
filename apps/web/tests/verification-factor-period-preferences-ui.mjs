@@ -249,6 +249,9 @@ try {
         await expect(plan).toContainText("2025-09-05T16:00:00Z");
         await expect(plan).toContainText("601288.SH");
         await expect(
+          plan.getByLabel("计划来源与研究限制", { exact: true }),
+        ).toContainText("来源交易日历有缺日及日历外日期");
+        await expect(
           panel.getByLabel("独立采集开始日期", { exact: true }),
         ).toHaveValue(draft.first);
         await expect(

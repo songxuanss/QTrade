@@ -9,6 +9,7 @@ assert(/^[a-z0-9-]+$/.test(namespace));
 const readOnly = process.argv.includes("--read-only");
 const resume = process.argv.includes("--resume");
 const readerMode = process.argv.includes("--reader");
+const annualFactors = process.env.QTRADE_VERIFY_FACTOR_DEFAULT_YEAR === "true";
 assert(!readerMode || readOnly);
 const admin = read("sso-local/state.json");
 const reader = read("verification-local/approver.json");
@@ -91,7 +92,7 @@ try {
     });
     assert.equal(denied.status(), 403);
   }
-  for (const kind of ["bars", "factors"]) {
+  for (const kind of annualFactors ? ["factors"] : ["bars", "factors"]) {
     phase = kind + " selection";
     let run =
       readOnly || resume ? report.runs.find((r) => r.kind === kind) : null;
@@ -104,6 +105,9 @@ try {
     );
     const panel = page.locator("#independent-collector");
     if (!run) {
+      await panel
+        .getByRole("button", { name: "新建采集", exact: true })
+        .click();
       await panel
         .getByLabel("采集数据类别", { exact: true })
         .selectOption(kind);
@@ -118,10 +122,14 @@ try {
       await panel.getByLabel("独立采集标的", { exact: true }).fill("601288.SH");
       await panel
         .getByLabel("独立采集开始日期", { exact: true })
-        .fill(kind === "bars" ? "2025-01-01" : "2025-09-01");
+        .fill(
+          annualFactors ? "" : kind === "bars" ? "2025-01-01" : "2025-09-01",
+        );
       await panel
         .getByLabel("独立采集结束日期", { exact: true })
-        .fill(kind === "bars" ? "2025-12-31" : "2025-09-05");
+        .fill(
+          annualFactors ? "" : kind === "bars" ? "2025-12-31" : "2025-09-05",
+        );
       await panel
         .getByLabel("独立采集下载方式", { exact: true })
         .selectOption("all");
@@ -139,6 +147,29 @@ try {
           panel.getByLabel("已选因子").getByRole("button"),
         ).toHaveCount(2);
       }
+      let defaultRange;
+      if (annualFactors) {
+        const response = await page.request.get(
+          `${root}/default-range?source=mairui.factor.history&granularity=1d`,
+        );
+        assert.equal(response.status(), 200);
+        defaultRange = await response.json();
+        assert.equal(defaultRange.availability, "estimated_not_verified");
+        assert.match(defaultRange.basis, /operator estimate/);
+        // Exercise both the explicit shortcut and the blank-date preview. A
+        // stale remembered minute period must not influence factor defaults.
+        await panel
+          .getByRole("button", { name: "使用最近自然年日期", exact: true })
+          .click();
+        await expect(
+          panel.getByLabel("独立采集开始日期", { exact: true }),
+        ).toHaveValue(defaultRange.first);
+        await expect(
+          panel.getByLabel("独立采集结束日期", { exact: true }),
+        ).toHaveValue(defaultRange.last);
+        await panel.getByLabel("独立采集开始日期", { exact: true }).fill("");
+        await panel.getByLabel("独立采集结束日期", { exact: true }).fill("");
+      }
       const current = panel.locator("[data-collector-job]");
       const previous = (await current.count())
         ? await current.getAttribute("data-collector-job")
@@ -149,6 +180,14 @@ try {
       await expect(
         panel.getByLabel("独立采集计划", { exact: true }),
       ).toBeVisible({ timeout: 90000 });
+      if (annualFactors) {
+        await expect(
+          panel.getByLabel("独立采集开始日期", { exact: true }),
+        ).toHaveValue(defaultRange.first);
+        await expect(
+          panel.getByLabel("独立采集结束日期", { exact: true }),
+        ).toHaveValue(defaultRange.last);
+      }
       const ack = panel.getByRole("checkbox", {
         name: "确认计划调用规模",
         exact: true,
@@ -172,7 +211,8 @@ try {
       run = {
         job_id: id,
         kind,
-        expected_records: kind === "bars" ? 243 : 10,
+        expected_records: annualFactors ? null : kind === "bars" ? 243 : 10,
+        ...(annualFactors ? { default_range: defaultRange } : {}),
       };
       report.runs.push(run);
       persist();
@@ -201,15 +241,76 @@ try {
           { timeout: 90000 },
         )
         .toBe(true);
-    assert.equal(job.parts.length, kind === "bars" ? 1 : 2);
+    if (!annualFactors) assert.equal(job.parts.length, kind === "bars" ? 1 : 2);
     assert.deepEqual(
       job.request.fields,
       kind === "bars" ? [] : ["pe_ttm", "roe_ttm"],
     );
-    assert.equal(
-      job.parts.reduce((sum, p) => sum + p.publication.record_count, 0),
-      run.expected_records,
+    const total = job.parts.reduce(
+      (sum, p) => sum + p.publication.record_count,
+      0,
     );
+    if (annualFactors && run.expected_records === null)
+      run.expected_records = total;
+    assert.equal(total, run.expected_records);
+    if (annualFactors) {
+      assert.equal(
+        Date.parse(job.request.start),
+        Date.parse(run.default_range.start),
+      );
+      assert.equal(
+        Date.parse(job.request.end),
+        Date.parse(run.default_range.end),
+      );
+      const dates = { pe_ttm: [], roe_ttm: [] };
+      for (const field of Object.keys(dates)) {
+        const parts = job.parts
+          .filter((part) => part.field === field)
+          .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+        assert(parts.length > 0);
+        assert.equal(Date.parse(parts[0].start), Date.parse(job.request.start));
+        assert.equal(Date.parse(parts.at(-1).end), Date.parse(job.request.end));
+        for (let i = 1; i < parts.length; i++)
+          assert.equal(
+            Date.parse(parts[i - 1].end),
+            Date.parse(parts[i].start),
+          );
+      }
+      for (const part of job.parts) {
+        const records = [];
+        let offset = 0;
+        do {
+          const response = await page.request.get(
+            `${root}/publications/${part.publication.publication_id}/records?offset=${offset}`,
+          );
+          assert.equal(response.status(), 200);
+          const data = await response.json();
+          records.push(...data.records);
+          offset = data.next_offset;
+        } while (offset !== null);
+        assert.equal(records.length, part.publication.record_count);
+        assert.equal(
+          new Set(records.map((r) => r.trade_date)).size,
+          records.length,
+        );
+        assert(
+          records.every(
+            (r) =>
+              r.factor_id === part.field &&
+              r.trade_date >= run.default_range.first &&
+              r.trade_date <= run.default_range.last,
+          ),
+        );
+        dates[part.field].push(...records.map((r) => r.trade_date));
+      }
+      for (const fieldDates of Object.values(dates)) {
+        assert.equal(new Set(fieldDates).size, fieldDates.length);
+        assert.equal(fieldDates.sort().at(-1), run.default_range.last);
+      }
+      run.observation_counts = Object.fromEntries(
+        Object.entries(dates).map(([field, days]) => [field, days.length]),
+      );
+    }
     assert(job.parts.every((p) => p.publication.raw_record_count > 0));
     run.parts = job.parts.map((p) => ({
       part_id: p.part_id,
@@ -342,7 +443,9 @@ try {
   report.completed_at = new Date().toISOString();
   persist();
   console.log(
-    "PASS prepared downloads: 243 daily bars and two selected factors/10 values, real Worker/RAW/quality/publication, frozen chart, browse/refresh and desktop/mobile axe0",
+    annualFactors
+      ? "PASS default-year selected factors: real Worker/RAW/quality/publication, complete public pagination, browse/refresh and desktop/mobile axe0"
+      : "PASS prepared downloads: 243 daily bars and two selected factors/10 values, real Worker/RAW/quality/publication, frozen chart, browse/refresh and desktop/mobile axe0",
   );
 } catch (error) {
   report.failed_phase = phase;

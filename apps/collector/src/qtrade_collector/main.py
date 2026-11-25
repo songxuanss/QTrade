@@ -154,6 +154,9 @@ def create_app() -> FastAPI:
         # The worker executes queued parts with this provider; provisional
         # observations must carry lag evidence regardless of which lane fetches.
         intraday_lag=intraday_lag,
+        factor_history_ready_minutes=int(
+            config.get("COLLECTOR_MAIRUI_FACTOR_HISTORY_READY_MINUTES", "60")
+        ),
     )
     service = CollectionService(
         auth,

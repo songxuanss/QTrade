@@ -55,8 +55,48 @@ def test_daily_default_uses_supplier_calendar_and_previous_year(tmp_path):
     )
     assert later.last == date(2026, 1, 5) and calls == ["2026", "2025"]
     with pytest.raises(DataFailure, match="unsupported"):
+        provider.default_range("mairui.factor.history", "5m", START)
+    assert calls == ["2026", "2025"]
+
+
+def test_factor_default_uses_next_day_configured_estimate_and_requires_pro(tmp_path):
+    calls = []
+
+    def respond(req):
+        calls.append(req.url.path.split("/")[-2])
+        return httpx.Response(
+            200, json=["20260105"] if calls[-1] == "2026" else ["20251230", "20251231"]
+        )
+
+    provider = MaiRuiCollection(
+        "fixture",
+        pro=True,
+        cache=tmp_path,
+        factor_history_ready_minutes=90,
+        client=httpx.Client(transport=httpx.MockTransport(respond)),
+    )
+    before = provider.default_range(
+        "mairui.factor.history", "1d", datetime(2025, 12, 31, 17, 29, tzinfo=UTC)
+    )
+    assert before.last == date(2025, 12, 30)
+    after = provider.default_range(
+        "mairui.factor.history", "1d", datetime(2025, 12, 31, 17, 30, tzinfo=UTC)
+    )
+    assert after.last == date(2025, 12, 31)
+    assert after.expected_available_at.isoformat() == "2026-01-01T01:30:00+08:00"
+    assert "operator estimate" in after.basis
+    assert "not a supplier completion guarantee" in after.basis
+    assert calls == ["2026", "2025"]
+    provider.pro = False
+    with pytest.raises(DataFailure, match="unauthorized"):
         provider.default_range("mairui.factor.history", "1d", START)
     assert calls == ["2026", "2025"]
+
+
+@pytest.mark.parametrize("minutes", [-1, 1440, True, 1.5])
+def test_invalid_factor_readiness_config_rejected(tmp_path, minutes):
+    with pytest.raises(ValueError, match="factor history readiness"):
+        MaiRuiCollection("fixture", cache=tmp_path, factor_history_ready_minutes=minutes)
 
 
 def request(**overrides):

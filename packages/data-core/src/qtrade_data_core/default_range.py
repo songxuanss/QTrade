@@ -25,11 +25,20 @@ def natural_year_range(
     timezone: str,
     release_time: time,
     basis: str,
+    release_day_offset: int = 0,
 ) -> DefaultRange:
     if now.tzinfo is None or release_time.tzinfo is not None or not basis:
         raise ValueError("explicit timezone and release evidence required")
+    if type(release_day_offset) is not int or not 0 <= release_day_offset <= 7:
+        raise ValueError("invalid publication day offset")
     zone = ZoneInfo(timezone)
-    eligible = [day for day in trading_days if datetime.combine(day, release_time, zone) <= now]
+
+    # Observation dates and expected publication dates differ for end-of-day
+    # batches. Keep the range on observation days, including across year ends.
+    def publication(day: date) -> datetime:
+        return datetime.combine(day + timedelta(days=release_day_offset), release_time, zone)
+
+    eligible = [day for day in trading_days if publication(day) <= now]
     if not eligible:
         raise DataFailure("unavailable")
     last = max(eligible)
@@ -45,6 +54,6 @@ def natural_year_range(
         datetime.combine(first, time.min, zone),
         datetime.combine(end_day, time.min, zone),
         timezone,
-        datetime.combine(last, release_time, zone),
+        publication(last),
         basis,
     )
