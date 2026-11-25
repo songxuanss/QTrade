@@ -25,7 +25,6 @@ import {
   claimIssueAction,
   closeIssueAction,
   createTickTaskAction,
-  rerunTaskAction,
 } from "./data-actions";
 
 const date = (value: string) =>
@@ -356,7 +355,7 @@ export function DataWorkbench({
         queryKey="asset_view"
         initialKey={initialAssetView}
         anchors={{
-          collection: "tasks",
+          collection: "raw",
           batches: "raw",
           quality: "quality",
           "research-data": "research",
@@ -538,95 +537,6 @@ export function DataWorkbench({
                   ) : (
                     <p className="data-empty">
                       暂无质量问题。扫描结果会按工作区归档并保留证据。
-                    </p>
-                  )}
-                </section>
-              </>
-            ),
-          },
-          {
-            key: "tasks",
-            title: "兼容采集任务",
-            content: (
-              <>
-                {" "}
-                <section id="collection" className="panel data-section">
-                  <p className="data-secondary">
-                    新建下载超过 7
-                    天时自动拆分为多个子任务，各段独立执行和重试。
-                  </p>
-                  <div className="data-section-title">
-                    <div>
-                      <p className="eyebrow">COLLECTION</p>
-                      <h2>采集任务</h2>
-                    </div>
-                    <span>{tasks.length} 项</span>
-                  </div>
-                  {tasks.length ? (
-                    <div
-                      className="data-list"
-                      role="region"
-                      aria-label="数据记录列表"
-                      tabIndex={0}
-                    >
-                      {tasks.map((task) => (
-                        <article
-                          className="data-row"
-                          key={task.task_id}
-                          data-task-id={task.task_id}
-                        >
-                          <div className="data-row-main">
-                            <span
-                              className={`data-status status-${task.status}`}
-                            >
-                              {statusLabel[task.status] ?? task.status}
-                            </span>
-                            <strong>
-                              {instrumentNames[task.instrument_id] ??
-                                "名称未核验"}{" "}
-                              · {task.instrument_id}
-                              <small>
-                                {task.source} · {task.granularity}
-                                {(task.part_count ?? 1) > 1 && (
-                                  <>
-                                    {" "}
-                                    · 自动拆分 {task.part_index}/
-                                    {task.part_count}（每段最多 7 天）
-                                  </>
-                                )}
-                              </small>
-                            </strong>
-                            <span className="data-period">
-                              {date(task.start)} — {date(task.end)}
-                            </span>
-                            <span className="data-secondary">
-                              {task.page_count} 批次 · {task.failures} 次失败
-                              {task.last_error_code
-                                ? ` · ${task.last_error_code}`
-                                : ""}
-                            </span>
-                          </div>
-                          {canManage && task.status === "failed" && (
-                            <form action={rerunTaskAction}>
-                              <input
-                                type="hidden"
-                                name="task_id"
-                                value={task.task_id}
-                              />
-                              <button
-                                className="button button-secondary"
-                                type="submit"
-                              >
-                                重新排队
-                              </button>
-                            </form>
-                          )}
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="data-empty">
-                      尚无采集任务。配置数据源和 Worker 后，任务将显示在这里。
                     </p>
                   )}
                 </section>
