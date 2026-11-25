@@ -1,0 +1,69 @@
+# Single-host consolidated deployment: ONE postgres instance hosts both the
+# domain store (qtrade) and the collector task store (collector database);
+# the standalone realtime container (health-only today) is excluded by default;
+# the collector runs in-process-network without its own database container.
+#
+# Usage:
+#   docker compose -f compose.yaml -f compose.single-host.yaml up -d --build
+#
+# Distributed deployments keep compose.collector.yaml (dedicated collector-db)
+# and compose.collector.remote.yaml (TLS). This overlay is the resource-lean
+# single-host form (~8 containers vs the full split's 20+).
+services:
+  postgres:
+    environment:
+      COLLECTOR_DB_PASSWORD: ${COLLECTOR_DB_PASSWORD:-collector-local-only}
+    volumes:
+      - ./infra/single-host/init-collector-db.sh:/docker-entrypoint-initdb.d/10-collector.sh:ro
+
+  # Health-only today; fold back into the api process when real streaming lands.
+  # Enable explicitly with: docker compose --profile full up -d
+  realtime:
+    profiles: ["full"]
+
+  api:
+    environment:
+      QTRADE_COLLECTOR_URL: http://collector:8100
+      QTRADE_COLLECTOR_ALLOW_HTTP: "true"
+
+  worker:
+    environment:
+      QTRADE_COLLECTOR_URL: http://collector:8100
+      QTRADE_COLLECTOR_ALLOW_HTTP: "true"
+
+  collector:
+    build:
+      context: .
+      dockerfile: Dockerfile.collector
+    environment:
+      DATA_COLLECTION_DATABASE_URL: postgresql://collector:${COLLECTOR_DB_PASSWORD:-collector-local-only}@postgres:5432/collector
+      COLLECTOR_SERVICE_TOKEN: ${COLLECTOR_SERVICE_TOKEN:?Set strong private service token}
+      COLLECTOR_AUTHORIZER_URL: http://api:8000/internal/data/authorize
+      COLLECTOR_ALLOW_HTTP: "true"
+      COLLECTOR_MAIRUI_PRO_ENABLED: ${COLLECTOR_MAIRUI_PRO_ENABLED:-false}
+      COLLECTOR_MAIRUI_DAILY_CREDITS: ${COLLECTOR_MAIRUI_DAILY_CREDITS:-10000}
+      COLLECTOR_SCOPE_DAILY_CREDITS: ${COLLECTOR_SCOPE_DAILY_CREDITS:-2000}
+      COLLECTOR_SOURCE_CONCURRENCY: ${COLLECTOR_SOURCE_CONCURRENCY:-4}
+      COLLECTOR_SCOPE_CONCURRENCY: ${COLLECTOR_SCOPE_CONCURRENCY:-2}
+      COLLECTOR_SOURCE_INTERVAL_SECONDS: ${COLLECTOR_SOURCE_INTERVAL_SECONDS:-3}
+      COLLECTOR_INTRADAY_INTERVAL_SECONDS: ${COLLECTOR_INTRADAY_INTERVAL_SECONDS:-3}
+      COLLECTOR_INTRADAY_LAG_SECONDS: ${COLLECTOR_INTRADAY_LAG_SECONDS:-}
+      COLLECTOR_INTRADAY_LAG_BASIS: ${COLLECTOR_INTRADAY_LAG_BASIS:-}
+      COLLECTOR_INTRADAY_FINALIZE_AFTER: ${COLLECTOR_INTRADAY_FINALIZE_AFTER:-17:10}
+      COLLECTOR_ARCHIVE_ROOT: /data/archives
+      MAIRUI_LICENCE: ${MAIRUI_LICENCE:-}
+    volumes: ["collector-archives:/data/archives"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8100/ready',timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      start_period: 20s
+      retries: 6
+    restart: unless-stopped
+    mem_limit: 512m
+
+volumes:
+  collector-archives:

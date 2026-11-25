@@ -79,3 +79,17 @@ docker compose -f compose.collector.yaml -f compose.collector.remote.yaml stop c
 - 本 runbook 不授权实盘；采集主机不承载策略执行与交易。
 - NAS 不建议承载采集服务本身（J4125/4GB 级别硬件不足以支撑持续采集+解析）；NAS 的角色是备份目标。
 - 凭证仅存 `.env` 与部署密钥管理；日志、报告、截图、提交一律脱敏。
+
+## 8. 单主机精简形态（资源受限主机）
+
+`compose.single-host.yaml` 叠加在 `compose.yaml` 上，把容器数从 20+ 降到 ~9：
+
+- **collector-db 共实例**：collector 任务库是主 postgres 实例上的独立 `collector` database（`infra/single-host/init-collector-db.sh` 初始化），不再单独起容器。仍是独立 database、不共享私有表，满足独立采集规格；分布式部署仍用 `compose.collector.yaml` 的专用 collector-db。
+- **realtime 默认排除**：当前仅健康检查，`profiles: ["full"]` 门控；真实流式行情落地后再并入 api 进程。需要时 `docker compose --profile full up -d`。
+- collector 走 bridge 内网 `http://collector:8100`，api/worker 经服务名访问。
+
+```bash
+docker compose -f compose.yaml -f compose.single-host.yaml up -d --build
+```
+
+配合每容器内存限额（见事故记录 INCIDENT-2026-11-24-OOM）与宿主 earlyoom，避免再次内存雪崩。
