@@ -74,6 +74,8 @@ ScheduleRunner每次仅处理一份持久lease：当前主体授权、有界窗�
 
 固定1/5/20股票清单、2025完整日线、相同部署/all重采基线已真实UI执行，26段均新产物、每股243、消费/刷新通过。新增子进程内transport_ms安全字段，排除spawn/pacing，包含网络/正文及少量本地开销，不冒称供应商服务器compute。按job关联provider/Worker日志及真实usage账本请求/信用/bytes，采样collector/自有PG CPU/内存和stat私有对象，不外推未知其他存储/容器。完成后实际restart并复核30发布/代表图表，非执行中恢复或备份恢复。基线后固定同规模复测预览≤3s/接受≤2s/消费≤25/60/180s、采集采样内存≤256MiB/自有PG≤128MiB；后续同条件复测已完成，全部visible7278/15056/59876ms、collector采样内存95.7/134.1/151.0MiB；账本一致、30发布重启复验及冻结图表刷新通过。9.4完成，详见COLLECTION-PERFORMANCE-RETEST-2026-10-14.md；执行中/备份恢复仍未完成。报告COLLECTION-PERFORMANCE-BASELINE-2026-10-14.md保留样本条件/缺测/界限。
 
+2026-11-16补充入队后 Worker 反馈设计：调度推进 next_due 并不表示下载成功。普通 PostgresJobs 通过可选 AtomicCollectionFailure 端口，将有效租约失败和原计划暂停放入同一事务；独立非调度适配器保留原 fail 接口。新增只增迁移0024，collection_schedule.control_epoch只在真实启停状态改变时递增，不随游标推进或重复enable变化；准入事务将run/revision/epoch与冻结请求及实际job校验后写入不可变execution绑定。来源授权拒绝或耗尽的超时/不可用暂停source_unavailable；执行主体明确撤权暂停authorization；瞬时重试、限流、预算、归档和质量失败不误归类。反馈先按稳定schedule_id顺序锁定共享分段关联计划，再以scope/part/job/token/running/数据库到期时钟更新分段；只有更新成功才以revision/epoch/enabled条件暂停。来源失败影响共享分段的全部已准入计划；撤权只影响相同actor。停用或显式重新启用使旧失败不能污染新轮次；事务失败全部回滚。旧任务不回填无法重建的启用轮次，部署前须核验无未完成旧定时任务，否则先完成或明确处理这些任务，不伪造绑定。此实现仍须部署UI验证，7.3保持未完成。
+
 ### 6. 发布质量
 
 Pipeline 为 raw persisted → normalize → quality checked → published → consumer ready；失败记录在各阶段可查询。阻断格式、身份、摘要、必填、范围和不可能数值；类别规则定义缺口/重复/异常严重性。未复权 OHLC 与供应商前复权负值规则不同；日内逐时段缺口不能仅有日点即完整。未知停牌保持缺失，不制造行情。因子可接受 null 需具体原因，异常元数据/公式风险呈警告，不认证全部准确性。

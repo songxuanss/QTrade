@@ -77,7 +77,7 @@ class PostgresScheduledJobs(PostgresJobs):
             # clock_timestamp(), unlike now(), advances within a transaction.
             # Slow preplanning must not admit a lease that expired meanwhile.
             owned = conn.execute(
-                "SELECT s.lease_until,d.payload,d.content_sha256 "
+                "SELECT s.lease_until,d.payload,d.content_sha256,s.control_epoch "
                 "FROM qtrade_data.collection_schedule s "
                 "JOIN qtrade_data.collection_schedule_run r "
                 "ON r.scope_id=s.scope_id AND r.schedule_id=s.schedule_id "
@@ -115,4 +115,10 @@ class PostgresScheduledJobs(PostgresJobs):
                 raise DataFailure("conflict")
             # The schedule lock lives until the outer ordinary job transaction
             # commits: an acknowledged disable cannot precede a later insert.
-            return super().submit(job_id, request, parts, definitions, names)
+            result = super().submit(job_id, request, parts, definitions, names)
+            conn.execute(
+                "INSERT INTO qtrade_data.collection_schedule_execution "
+                "(scope_id,run_id,schedule_id,revision,control_epoch) VALUES(%s,%s,%s,%s,%s)",
+                (draft.scope_id, self.run_id, draft.schedule_id, draft.revision, owned[3]),
+            )
+            return result

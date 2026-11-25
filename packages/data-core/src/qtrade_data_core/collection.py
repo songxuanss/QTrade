@@ -30,6 +30,7 @@ from qtrade_data_contracts.normalization_input import NormalizationPayload
 from qtrade_data_contracts.planning import CollectionCostEstimate, CollectionPlanGuard
 from qtrade_data_contracts.processing_failure import CollectionProcessingFailure
 from qtrade_data_contracts.response_failure import CollectionResponseFailure, ProcessingFailure
+from qtrade_data_core.collection_failure import AtomicCollectionFailure, schedule_failure_reason
 from qtrade_data_core.collection_quality import RULE_VERSION, evaluate
 from qtrade_data_core.diagnostics import collection_context
 from qtrade_data_core.ports import DataAuthorizer, DataFailure
@@ -517,6 +518,7 @@ class CollectionService:
                 extra={"event": "part_budget_wait", "stage": stage, "error_code": "rate_limited"},
             )
         except DataFailure as error:
+            failure_stage = stage
             failure_code = error.code
             if (
                 isinstance(error, ResponseRejected)
@@ -599,9 +601,19 @@ class CollectionService:
             )
             retry = failure_code in {"rate_limited", "timeout", "unavailable"} and part.attempt < 8
             delay = min(3600, 30 * 2 ** min(part.attempt - 1, 6))
-            self.repository.fail(
-                part, failure_code, datetime.now(UTC) + timedelta(seconds=delay) if retry else None
-            )
+            retry_at = datetime.now(UTC) + timedelta(seconds=delay) if retry else None
+            if isinstance(self.repository, AtomicCollectionFailure):
+                # Preserve the original classified source/authorization failure
+                # even if saving its diagnostic later failed. Do not mistake
+                # an archive outage for invalid supplier credentials.
+                self.repository.fail_with_context(
+                    part,
+                    failure_code,
+                    retry_at,
+                    schedule_failure_reason(failure_stage, error.code, terminal=not retry),
+                )
+            else:
+                self.repository.fail(part, failure_code, retry_at)
         except Exception:
             logger.warning(
                 "part_failed",

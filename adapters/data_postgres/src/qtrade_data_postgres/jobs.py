@@ -19,6 +19,7 @@ from qtrade_data_contracts.collection import (
 from qtrade_data_contracts.collection_replay import CollectionReplayQueueRequest
 from qtrade_data_contracts.freshness import FreshnessKey
 from qtrade_data_core.collection import CollectionPart, JobRepository
+from qtrade_data_core.collection_failure import FailurePauseReason
 from qtrade_data_core.ports import DataFailure
 from qtrade_data_core.usage import DenialReason
 from qtrade_data_postgres.dispatch import FairDispatch
@@ -324,6 +325,39 @@ class PostgresJobs:
                     part.lease_token,
                 ),
             )
+
+    def fail_with_context(
+        self,
+        part: CollectionPart,
+        code: str,
+        retry_at: datetime | None,
+        pause_reason: FailurePauseReason | None,
+    ) -> None:
+        """Persist failure and optional schedule pause together, with lease fencing."""
+        from qtrade_data_postgres.schedule_feedback import lock_executions, pause_execution
+
+        if pause_reason not in {None, "authorization", "source_unavailable"}:
+            raise DataFailure("invalid_input")
+        with self._connection() as conn:
+            bindings = lock_executions(conn, part, pause_reason) if pause_reason else ()
+            result = conn.execute(
+                "UPDATE qtrade_data.collection_part SET state=%s,error_code=%s,"
+                "next_attempt_at=%s,wait_reason=NULL,lease_token=NULL,lease_until=NULL,"
+                "updated_at=clock_timestamp() WHERE scope_id=%s AND part_id=%s AND job_id=%s "
+                "AND lease_token=%s AND state='running' AND lease_until>clock_timestamp()",
+                (
+                    "waiting" if retry_at else "failed",
+                    code,
+                    retry_at or datetime.now(UTC),
+                    part.request.scope_id,
+                    part.part_id,
+                    part.job_id,
+                    part.lease_token,
+                ),
+            )
+            if result.rowcount == 1 and pause_reason is not None:
+                for binding in bindings:
+                    pause_execution(conn, part, binding, pause_reason)
 
     def wait_budget(
         self, part: CollectionPart, reason: DenialReason, retry_at: datetime | None

@@ -44,6 +44,16 @@ groups = [
     ["tests/test_collection_replay_postgres.py", "tests/test_collection_replay_http.py"],
     ["tests/test_independent_collection_postgres.py"],
     ["tests/test_collection_schedules_postgres.py"],
+    [
+        "tests/test_schedule_runner_postgres.py",
+        "tests/test_schedule_feedback_postgres.py",
+        "tests/test_schedule_clock.py",
+        "tests/test_schedule_policy.py",
+        "tests/test_collection_schedules.py",
+        "tests/test_schedule_dispatch.py",
+        "tests/test_schedule_approval.py",
+        "tests/test_schedule_routes_postgres.py",
+    ],
 ]
 
 code = 0

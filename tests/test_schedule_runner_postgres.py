@@ -150,3 +150,61 @@ def test_calendar_rejection_and_outage_paths_do_not_create_downloads(
     assert PostgresJobs(database).find(req.scope_id, req.request_id) is None
     if result in {"revoked", "old"}:
         assert policy.calls == []
+
+
+@pytest.mark.parametrize("failure", ["unauthorized", "unavailable"])
+def test_source_failure_pause_survives_reopen_and_requires_explicit_enable(
+    database, tmp_path, failure
+):
+    """Controlled source rejection, never change the deployed account licence.
+
+    A new process must not retry a paused plan merely because the source recovers.
+    Explicit enable retains the original due/run identity and ordinary Worker gate.
+    """
+    store, lease, req, service, policy, factory = runtime(database, tmp_path, failure)
+    tick = ScheduleRunner(service.auth, store, policy, factory).run_once()
+    assert tick.state == "paused" and tick.error_code == failure
+    paused = store.get(req.scope_id, lease.record.draft.schedule_id)
+    assert paused.pause_reason == "source_unavailable"
+    assert PostgresJobs(database).find(req.scope_id, req.request_id) is None
+
+    reopened = PostgresSchedules(database)
+    runner = ScheduleRunner(service.auth, reopened, policy, factory)
+    assert reopened.get(req.scope_id, paused.draft.schedule_id) == paused
+    policy.result = "input"
+    for _ in range(3):
+        assert runner.run_once() is None
+    assert len(policy.calls) == 1
+    runner.controls.enable(req.actor_id, req.scope_id, paused.draft.schedule_id, paused.revision)
+    recovered = runner.run_once()
+    assert recovered.state == "submitted" and recovered.run_id == req.request_id
+    assert service.run_once() is not None
+    completed = PostgresJobs(database).job(req.scope_id, req.request_id)
+    assert completed["state"] == "completed"
+    assert completed["parts"][0]["publication"]["record_count"] == 1
+    assert runner.run_once() is None
+
+
+def test_worker_source_rejection_after_advance_pauses_original_plan(database, tmp_path):
+    """Calendar/plan succeeded; credentials fail only in the ordinary Worker."""
+    store, lease, req, service, policy, factory = runtime(database, tmp_path)
+    runner = ScheduleRunner(service.auth, store, policy, factory)
+    assert runner.run_once().state == "submitted"
+    advanced = store.get(req.scope_id, lease.record.draft.schedule_id)
+    assert advanced.next_due_at > lease.record.next_due_at
+
+    def rejected(*args, **kwargs):
+        raise DataFailure("unauthorized")
+
+    service.providers[0].fetch = rejected
+    service.providers[0].fetch_prepared = rejected
+    service.run_once()
+    job = PostgresJobs(database).job(req.scope_id, req.request_id)
+    assert job["state"] == "failed" and job["parts"][0]["error_code"] == "unauthorized"
+    paused = PostgresSchedules(database).get(req.scope_id, lease.record.draft.schedule_id)
+    assert paused.state == "paused" and paused.pause_reason == "source_unavailable"
+    assert paused.next_due_at == advanced.next_due_at
+    assert (
+        ScheduleRunner(service.auth, PostgresSchedules(database), policy, factory).run_once()
+        is None
+    )
