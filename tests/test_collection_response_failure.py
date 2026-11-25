@@ -90,8 +90,8 @@ def run(tmp_path, status=200, body=b"invalid-json-private", *, factors=False, fa
             "unauthorized",
             "provider_status_rejected",
         ),
-        (200, b'{"code":false}', "unverified", "provider_status_rejected"),
-        (200, b'{"code":[]}', "unverified", "provider_status_rejected"),
+        (200, b'{"code":false}', "unavailable", "provider_status_rejected"),
+        (200, b'{"code":[]}', "unavailable", "provider_status_rejected"),
     ],
 )
 def test_archived_rejections_have_versioned_checks_and_original_retry_policy(

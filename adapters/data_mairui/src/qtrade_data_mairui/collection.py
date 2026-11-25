@@ -392,7 +392,7 @@ class MaiRuiCollection:
                 # be an integer: bool/decimal equality with 0/200 is not proof
                 # of success, and containers must not escape as TypeError.
                 if "code" in data and type(code) is not int:
-                    raise ResponseRejected("unverified", "provider_status_rejected")
+                    raise ResponseRejected("unavailable", "provider_status_rejected")
                 if code in {108, 401, 403}:
                     raise ResponseRejected("unauthorized", "provider_status_rejected")
                 if code in {429}:

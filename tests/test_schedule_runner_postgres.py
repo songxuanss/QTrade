@@ -31,6 +31,8 @@ class PolicyFixture:
             return None
         if self.result == "unsupported":
             raise DataFailure("unsupported")
+        if self.result in {"unauthorized", "unavailable"}:
+            raise DataFailure(self.result)
         frozen = decision(value)
         request = frozen.dispatch.request.model_copy(
             update={
