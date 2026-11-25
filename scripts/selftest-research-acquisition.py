@@ -31,6 +31,8 @@ groups = [
     [
         "tests/test_research_acquisition_contract.py",
         "tests/test_research_response_failure.py",
+        "tests/test_research_quality.py",
+        "tests/test_research_quality_v2.py",
         "tests/test_research_acquisition_bridge.py",
         "tests/test_research_bridge.py",
         "tests/test_research_viewer_bridge.py",
@@ -47,6 +49,7 @@ groups = [
     [
         "tests/test_collection_replay_postgres.py",
         "tests/test_supplier_json_persistence_postgres.py",
+        "tests/test_research_publications_postgres.py",
     ],
 ]
 if sys.argv[1:] == ["--collection-only"]:

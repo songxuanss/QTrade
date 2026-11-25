@@ -8,6 +8,7 @@ import pytest
 from test_research_contracts import metric, statement
 from test_research_evidence import NOW, evidence
 from test_research_interface import ControlledSource, request
+from test_research_quality_v2 import partial_artifact
 
 from qtrade_data_contracts.research import KnowledgeTime
 from qtrade_data_contracts.research_transport import ResearchQuery
@@ -22,6 +23,43 @@ from qtrade_data_postgres.research_publications import (
 )
 
 pytest_plugins = ("test_research_evidence_postgres",)
+
+
+def test_complete_plan_gate_persists_block_repair_and_scoped_quality_history(database, tmp_path):
+    archive, plan, raw, record, artifact, auth = partial_artifact(tmp_path)
+    repo = PostgresResearchPublications(database)
+    repo.register(plan)
+    repo.append_raw(raw)
+    repo.append_artifact(artifact)
+    release = ResearchReleaseService(auth, archive, repo)
+    with pytest.raises(DataFailure, match="unverified"):
+        release.publish(plan.request.actor_id, plan.request.scope_id, artifact.artifact_id)
+    (blocked,) = repo.quality_page(plan.request.scope_id, plan.request.request_id, 20, None).checks
+    assert blocked.status == "blocked" and blocked.rule_version == "research-quality.v2"
+    with psycopg.connect(database) as conn:
+        assert (
+            conn.execute(
+                "SELECT count(*) FROM qtrade_data.research_publication WHERE scope_id=%s",
+                (plan.request.scope_id,),
+            ).fetchone()[0]
+            == 0
+        )
+    empty = archive.capture(plan, plan.partitions[1], ResearchRawPage((), None, None), NOW)
+    repo.append_raw(empty)
+    fixed = archive.standardize(plan, (raw, empty), (record,), NOW)
+    repo.append_artifact(fixed)
+    publication = release.publish(plan.request.actor_id, plan.request.scope_id, fixed.artifact_id)
+    assert publication.quality.status == "warning"
+    page = repo.quality_page(plan.request.scope_id, plan.request.request_id, 1, None)
+    assert len(page.checks) == 1 and page.next_id
+    last = repo.quality_page(plan.request.scope_id, plan.request.request_id, 1, page.next_id)
+    assert len(last.checks) == 1 and last.next_id is None
+    assert {page.checks[0].status, last.checks[0].status} == {"blocked", "warning"}
+    with pytest.raises(DataFailure, match="invalid_input"):
+        repo.quality_page(plan.request.scope_id, plan.request.request_id, 1, uuid4())
+    with pytest.raises(DataFailure, match="not_found"):
+        repo.quality_page(uuid4(), plan.request.request_id, 20, None)
+    assert FileResearchArchive(tmp_path).records(artifact) == (record,)
 
 
 def release_setup(database, tmp_path, record_update=None):

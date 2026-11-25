@@ -5,6 +5,7 @@ from uuid import UUID
 
 from qtrade_data_contracts.research_acquisition import ResearchResponsePage
 from qtrade_data_contracts.research_processing import ResearchProcessingFailure
+from qtrade_data_contracts.research_quality_read import ResearchQualityPage
 from qtrade_data_contracts.research_response_failure import ResearchResponseFailurePage
 from qtrade_data_contracts.research_transport import ResearchPlan, ResearchPlanRequest
 from qtrade_data_core.ports import DataAuthorizer, DataFailure
@@ -13,6 +14,9 @@ from qtrade_data_core.research_acquisition import ResearchResponseStore, matches
 
 
 class ResearchJobRepository(Protocol):
+    def quality_page(
+        self, scope: UUID, request_id: UUID, limit: int, after: UUID | None
+    ) -> ResearchQualityPage: ...
     def plan(self, scope: UUID, request: UUID) -> ResearchPlan: ...
     def enqueue(self, plan: ResearchPlan) -> None: ...
     def jobs(self, scope: UUID, *, limit: int = 100) -> tuple[dict[str, object], ...]: ...
@@ -31,6 +35,27 @@ class ResearchJobsService:
     ):
         self.auth, self.research, self.repository = auth, research, repository
         self.responses = responses
+
+    def quality_checks(
+        self, actor: UUID, scope: UUID, request: UUID, limit: int = 20, after: UUID | None = None
+    ) -> ResearchQualityPage:
+        self.auth.require(actor, scope, "read")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise DataFailure("invalid_input")
+        self.repository.job(scope, request)
+        page = self.repository.quality_page(scope, request, limit, after)
+        try:
+            page = ResearchQualityPage.model_validate_json(page.model_dump_json())
+        except ValueError:
+            raise DataFailure("unverified") from None
+        if (
+            (page.scope_id, page.request_id) != (scope, request)
+            or len(page.checks) > limit
+            or (page.next_id is not None and len(page.checks) != limit)
+            or any(c.quality_id == after for c in page.checks)
+        ):
+            raise DataFailure("unverified")
+        return page
 
     def response_failures(
         self, actor: UUID, scope: UUID, request: UUID, limit: int = 20, after: UUID | None = None

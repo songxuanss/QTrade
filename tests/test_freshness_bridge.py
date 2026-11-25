@@ -43,7 +43,7 @@ def setup(tmp_path, monkeypatch):
     class Remote:
         def request(self, method, path, **kwargs):
             calls.append((method, path, kwargs))
-            if path.endswith(("/response-receipts", "/response-failures")):
+            if path.endswith(("/response-receipts", "/response-failures", "/quality-checks")):
                 return state["responses"]
             if path == "/v1/source-profiles":
                 return state["source_profiles"]

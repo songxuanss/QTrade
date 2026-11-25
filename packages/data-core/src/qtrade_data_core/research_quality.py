@@ -18,8 +18,9 @@ from qtrade_data_contracts.research_publication import ResearchQualityIssue, Res
 from qtrade_data_contracts.research_transport import ResearchPlan
 from qtrade_data_core.ports import DataFailure
 from qtrade_data_core.research_evidence import ResearchArchivePort
+from qtrade_data_core.research_pages import ordered_inputs
 
-RULE_VERSION = "research-quality.v1"
+RULE_VERSION = "research-quality.v2"
 
 
 def logical_key(record: ResearchObservation) -> tuple[str, ...]:
@@ -45,7 +46,14 @@ def evaluate(
     artifact: ResearchArtifactManifest,
     archive: ResearchArchivePort,
     checked_at: datetime,
+    *,
+    rule_version: str = RULE_VERSION,
 ) -> ResearchQualityResult:
+    # v1 remains explicitly reproducible for old immutable publications. New
+    # release uses v2; no existing quality row or publication is overwritten.
+    if rule_version not in {"research-quality.v1", RULE_VERSION}:
+        raise DataFailure("unsupported")
+    current = rule_version == RULE_VERSION
     issues: list[ResearchQualityIssue] = []
 
     def issue(
@@ -75,6 +83,25 @@ def evaluate(
         )
     if artifact.plan_sha256 != plan.plan_sha256 or artifact.capability != plan.capability:
         issue("plan_mismatch", "产物与冻结计划不一致。", block=True)
+    if current:
+        try:
+            ResearchPlan.model_validate_json(plan.model_dump_json())
+            ResearchArtifactManifest.model_validate_json(artifact.model_dump_json())
+        except ValueError:
+            raise DataFailure("unverified") from None
+        if (artifact.scope_id, artifact.request_id) != (
+            plan.request.scope_id,
+            plan.request.request_id,
+        ):
+            issue("plan_identity", "产物与冻结任务身份不一致。", block=True)
+        try:
+            ordered_inputs(plan, artifact.raw_batches)
+        except DataFailure:
+            issue("raw_plan_incomplete", "冻结计划的原始分片缺失或分页链不完整。", block=True)
+        if artifact.created_at > checked_at or any(
+            b.collected_at > artifact.created_at for b in artifact.raw_batches
+        ):
+            issue("acquisition_clock", "原始采集、产物及检查时刻顺序不一致。", block=True)
     try:
         records = archive.records(artifact)
     except DataFailure:
@@ -109,6 +136,19 @@ def evaluate(
     membership = defaultdict(list)
     day: date | None
     for record in records:
+        if current:
+            if (
+                record.instrument_id not in plan.request.instrument_ids
+                or record.mapping_version != plan.capability.mapping_version
+            ):
+                issue(
+                    "record_plan_identity",
+                    "记录标的或映射不属于冻结计划。",
+                    block=True,
+                    record=record,
+                )
+            if record.collected_at > artifact.created_at:
+                issue("record_clock", "记录采集时刻晚于产物创建时刻。", block=True, record=record)
         if record.content_version in versions:
             issue("duplicate_record", "重复标准记录未去重。", block=True, record=record)
         versions.add(record.content_version)
@@ -175,13 +215,13 @@ def evaluate(
         else "passed"
     )
     identity = digest(
-        [RULE_VERSION, artifact.records_sha256, [i.model_dump(mode="json") for i in issues]]
+        [rule_version, artifact.records_sha256, [i.model_dump(mode="json") for i in issues]]
     )
     return ResearchQualityResult(
         scope_id=artifact.scope_id,
         artifact_id=artifact.artifact_id,
         quality_id=uuid5(artifact.artifact_id, identity),
-        rule_version=RULE_VERSION,
+        rule_version=rule_version,
         records_sha256=artifact.records_sha256,
         status=status,
         issues=tuple(issues),

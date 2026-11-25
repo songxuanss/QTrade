@@ -1,0 +1,119 @@
+{
+  "$defs": {
+    "ResearchQualityReason": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "minimum": 1,
+          "title": "Checks",
+          "type": "integer"
+        },
+        "code": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 2,
+          "default": 2,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "severity": {
+          "enum": [
+            "block",
+            "warning"
+          ],
+          "title": "Severity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "reason",
+        "checks"
+      ],
+      "title": "ResearchQualityReason",
+      "type": "object"
+    }
+  },
+  "$id": "urn:qtrade:data:v2:ResearchQualitySummary",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "artifact_id": {
+      "format": "uuid",
+      "title": "Artifact Id",
+      "type": "string"
+    },
+    "checked_at": {
+      "format": "date-time",
+      "title": "Checked At",
+      "type": "string"
+    },
+    "issue_count": {
+      "minimum": 0,
+      "title": "Issue Count",
+      "type": "integer"
+    },
+    "quality_id": {
+      "format": "uuid",
+      "title": "Quality Id",
+      "type": "string"
+    },
+    "reasons": {
+      "items": {
+        "$ref": "#/$defs/ResearchQualityReason"
+      },
+      "maxItems": 64,
+      "title": "Reasons",
+      "type": "array"
+    },
+    "records_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Records Sha256",
+      "type": "string"
+    },
+    "rule_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Rule Version",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 2,
+      "default": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "passed",
+        "warning",
+        "blocked"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "quality_id",
+    "artifact_id",
+    "rule_version",
+    "records_sha256",
+    "checked_at",
+    "status",
+    "issue_count",
+    "reasons"
+  ],
+  "title": "ResearchQualitySummary",
+  "type": "object"
+}
