@@ -10,6 +10,7 @@ from pydantic import BeforeValidator
 
 from qtrade_data_contracts.research_acquisition import ResearchResponsePage
 from qtrade_data_contracts.research_planning import ResearchSubmission
+from qtrade_data_contracts.research_response_failure import ResearchResponseFailurePage
 from qtrade_data_contracts.research_transport import ResearchPlanRequest, ResearchQuery
 from qtrade_data_core.ports import DataFailure
 from qtrade_data_core.research import ResearchService
@@ -107,6 +108,18 @@ def register_research_routes(app: FastAPI, subject: Callable[..., object]) -> No
             f.model_dump(mode="json")
             for f in app.state.research_jobs.processing_failures(*identity, request_id)
         ]
+
+    @app.get("/v2/research/jobs/{request_id}/response-failures")
+    def response_failures(
+        response: Response,
+        request_id: UUID,
+        identity: Annotated[tuple[UUID, UUID], Depends(subject)],
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+        after_id: UUID | None = None,
+    ) -> ResearchResponseFailurePage:
+        value = app.state.research_jobs.response_failures(*identity, request_id, limit, after_id)
+        response.headers["Cache-Control"] = "no-store"
+        return value  # type: ignore[no-any-return]
 
     @app.get("/v2/research/jobs/{request_id}/response-receipts")
     def response_receipts(

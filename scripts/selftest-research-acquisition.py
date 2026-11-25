@@ -30,6 +30,7 @@ admin = dict(
 groups = [
     [
         "tests/test_research_acquisition_contract.py",
+        "tests/test_research_response_failure.py",
         "tests/test_research_acquisition_bridge.py",
         "tests/test_research_bridge.py",
         "tests/test_research_viewer_bridge.py",

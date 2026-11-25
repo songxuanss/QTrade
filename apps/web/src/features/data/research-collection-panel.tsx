@@ -5,6 +5,7 @@ import { ResearchPlanControls } from "./research-plan-controls";
 import { ResearchJobHistory } from "./research-job-history";
 import { ResearchProcessingFailures } from "./research-processing-failures";
 import { ResearchResponseReceipts } from "./research-response-receipts";
+import { ResearchResponseFailures } from "./research-response-failures";
 import { ResearchReplayControl } from "./research-replay";
 
 import { useState } from "react";
@@ -350,6 +351,10 @@ export function ResearchCollectionPanel({
                 onSubmitted={refresh}
               />
               <ResearchProcessingFailures job={job.request_id} />
+              <ResearchResponseFailures
+                key={job.request_id}
+                job={job.request_id}
+              />
               <ResearchResponseReceipts
                 key={job.request_id}
                 job={job.request_id}

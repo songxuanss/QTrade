@@ -3,10 +3,17 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal, Protocol, runtime_checkable
+from typing import Literal, Protocol, cast, runtime_checkable
 from uuid import UUID, uuid4
 
 from qtrade_data_contracts.research_acquisition import ResearchResponsePage, ResearchResponseReceipt
+from qtrade_data_contracts.research_response_failure import (
+    ResearchResponseCode,
+    ResearchResponseFailure,
+    ResearchResponseFailurePage,
+    ResearchResponseReason,
+    failure_identity,
+)
 from qtrade_data_contracts.research_transport import (
     ResearchPartition,
     ResearchPlan,
@@ -15,6 +22,7 @@ from qtrade_data_contracts.research_transport import (
 
 from .ports import DataFailure
 from .research import ResearchRawPage
+from .response_failure import ResponseRejected
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,8 @@ class CapturedResearchProvider(Protocol):
 
 
 class ResearchResponseArchive(Protocol):
+    def response_body(self, receipt: ResearchResponseReceipt) -> bytes: ...
+
     def capture_response(
         self,
         plan: ResearchPlan,
@@ -57,6 +67,10 @@ class ResearchResponseArchive(Protocol):
 
 
 class ResearchResponseStore(Protocol):
+    def append_failure(self, plan: ResearchPlan, failure: ResearchResponseFailure) -> None: ...
+    def failures(
+        self, plan: ResearchPlan, limit: int, after: UUID | None
+    ) -> ResearchResponseFailurePage: ...
     def append(self, plan: ResearchPlan, receipt: ResearchResponseReceipt) -> None: ...
     def page(
         self,
@@ -113,6 +127,7 @@ class ResearchAcquisitionEvidence:
         variables. Storage failure prevents the provider returning a usable page.
         """
         acquisition, count, accepting, poisoned = uuid4(), 0, True, False
+        receipts: list[ResearchResponseReceipt] = []
 
         def capture(response: ResearchSourceResponse) -> None:
             nonlocal count, poisoned
@@ -122,7 +137,10 @@ class ResearchAcquisitionEvidence:
                 poisoned = True
                 raise DataFailure("unverified")
             try:
-                self.record(plan, partition, cursor, acquisition, count, response, clock())
+                receipt = self.record(
+                    plan, partition, cursor, acquisition, count, response, clock()
+                )
+                receipts.append(receipt)
             except Exception:
                 poisoned = True
                 raise
@@ -130,11 +148,51 @@ class ResearchAcquisitionEvidence:
 
         try:
             page = provider.fetch_with_capture(plan.request, partition, cursor, capture)
+            accepting = False
             if poisoned:
                 raise DataFailure("unavailable")
             if count == 0:
                 raise DataFailure("unverified")
             return page
+        except DataFailure as error:
+            # Close the provider-owned window before storage verification: a
+            # retained callback must not add receipts while saving the check.
+            accepting = False
+            # A failed callback/index never becomes a successfully saved check.
+            # No response means no receipt/check; the queue still keeps its
+            # original safe failure. Never infer authorization from partial JSON.
+            reason: ResearchResponseReason | None = None
+            receipt = receipts[-1] if receipts else None
+            if not poisoned and receipt is not None and isinstance(error, ResponseRejected):
+                reason = error.reason
+            elif (
+                not poisoned
+                and receipt is not None
+                and receipt.complete
+                and error.code == "unverified"
+            ):
+                reason = "payload_rejected"
+            elif not poisoned and error.code in {"timeout", "unavailable"}:
+                if receipt is not None and not receipt.complete:
+                    reason = "response_incomplete"
+            if reason is not None and receipt is not None:
+                try:
+                    # Only the final response in this synchronous fetch was
+                    # rejected. Earlier successful responses must not acquire
+                    # the last response's error by association.
+                    code = cast(ResearchResponseCode, error.code)
+                    self.archive.response_body(receipt)
+                    failure = ResearchResponseFailure(
+                        failure_id=failure_identity(receipt, reason, code),
+                        receipt=receipt,
+                        reason=reason,
+                        error_code=code,
+                        failed_at=clock(),
+                    )
+                    self.store.append_failure(plan, failure)
+                except Exception:
+                    raise DataFailure("unavailable") from None
+            raise
         finally:
             accepting = False
 

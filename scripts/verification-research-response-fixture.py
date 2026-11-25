@@ -6,6 +6,7 @@ rejection. No claim of UI creation, leased Worker readiness or live supplier use
 
 import argparse
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -14,7 +15,10 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
     "--partial", action="store_true", help="Controlled incomplete transport replies"
 )
-partial = parser.parse_args().partial
+parser.add_argument("--report-prefix", default="", help="Keep separate verification evidence")
+args = parser.parse_args()
+partial = args.partial
+assert re.fullmatch(r"[a-z0-9-]*", args.report_prefix) is not None
 scope = json.loads((ROOT / ".tools/verification-local/budget-scope.json").read_text())["scope_id"]
 actor = json.loads((ROOT / ".tools/verification-local/budget-actors.json").read_text())["admin"]
 code = """
@@ -103,7 +107,7 @@ if result.returncode:
     raise SystemExit("Research response fixture preparation failed; private output withheld")
 targets = json.loads(result.stdout)
 name = "research-response-partial-fixtures.json" if partial else "research-response-fixtures.json"
-path = ROOT / ".tools/verification-local" / name
+path = ROOT / ".tools/verification-local" / f"{args.report_prefix}{name}"
 path.write_text(json.dumps(targets, indent=2))
 path.chmod(0o600)
 print("Prepared 2 controlled terminal HTTP response fixtures; no vendor/market calls")

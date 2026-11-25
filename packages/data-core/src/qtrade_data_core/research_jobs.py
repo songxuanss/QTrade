@@ -5,6 +5,7 @@ from uuid import UUID
 
 from qtrade_data_contracts.research_acquisition import ResearchResponsePage
 from qtrade_data_contracts.research_processing import ResearchProcessingFailure
+from qtrade_data_contracts.research_response_failure import ResearchResponseFailurePage
 from qtrade_data_contracts.research_transport import ResearchPlan, ResearchPlanRequest
 from qtrade_data_core.ports import DataAuthorizer, DataFailure
 from qtrade_data_core.research import ResearchService
@@ -30,6 +31,35 @@ class ResearchJobsService:
     ):
         self.auth, self.research, self.repository = auth, research, repository
         self.responses = responses
+
+    def response_failures(
+        self, actor: UUID, scope: UUID, request: UUID, limit: int = 20, after: UUID | None = None
+    ) -> ResearchResponseFailurePage:
+        """Current authorization and exact frozen plan, never a body-read route."""
+        self.auth.require(actor, scope, "read")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise DataFailure("invalid_input")
+        self.repository.job(scope, request)
+        plan = self.repository.plan(scope, request)
+        if (plan.request.scope_id, plan.request.request_id) != (scope, request):
+            raise DataFailure("unverified")
+        if self.responses is None:
+            raise DataFailure("unavailable")
+        value = self.responses.failures(plan, limit, after)
+        try:
+            page = ResearchResponseFailurePage.model_validate_json(value.model_dump_json())
+        except ValueError:
+            raise DataFailure("unverified") from None
+        if (
+            (page.scope_id, page.request_id) != (scope, request)
+            or len(page.failures) > limit
+            or (page.next_id is not None and len(page.failures) != limit)
+            or any(
+                not matches_plan(f.receipt, plan) or f.failure_id == after for f in page.failures
+            )
+        ):
+            raise DataFailure("unverified")
+        return page
 
     def response_receipts(
         self,
