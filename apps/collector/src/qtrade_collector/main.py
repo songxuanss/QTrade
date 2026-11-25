@@ -141,6 +141,7 @@ def create_app() -> FastAPI:
         ),
         scope_limits(config.get("COLLECTOR_SCOPE_LIMITS_JSON", "")),
     )
+    intraday_interval, intraday_lag = intraday_runtime(config)
     provider = MaiRuiCollection(
         config.get("MAIRUI_LICENCE"),
         pro=config.get("COLLECTOR_MAIRUI_PRO_ENABLED") == "true",
@@ -149,6 +150,9 @@ def create_app() -> FastAPI:
         usage=usage,
         request_timeout_seconds=float(config.get("COLLECTOR_REQUEST_TIMEOUT_SECONDS", "90")),
         partition_max_days=int(config.get("COLLECTOR_MAIRUI_PARTITION_MAX_DAYS", "0")),
+        # The worker executes queued parts with this provider; provisional
+        # observations must carry lag evidence regardless of which lane fetches.
+        intraday_lag=intraday_lag,
     )
     service = CollectionService(
         auth,
@@ -164,7 +168,6 @@ def create_app() -> FastAPI:
         ),
     )
     schedules = PostgresSchedules(config["DATA_COLLECTION_DATABASE_URL"])
-    intraday_interval, intraday_lag = intraday_runtime(config)
     intraday_provider = MaiRuiCollection(
         config.get("MAIRUI_LICENCE"),
         pro=config.get("COLLECTOR_MAIRUI_PRO_ENABLED") == "true",
