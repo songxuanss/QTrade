@@ -163,7 +163,7 @@ class IntradayFinalizer:
         self.repository.submit(
             part.job_id, request, (part,), (), {instrument_id: instrument_name}
         )
-        self.repository.complete(part, publication)
+        self.repository.complete_unleased(part, publication)
         return FinalizationReport(
             publication=publication,
             matched=len(provisional),
