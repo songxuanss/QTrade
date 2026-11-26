@@ -308,6 +308,26 @@ class PostgresJobs:
             if result.rowcount != 1:
                 raise DataFailure("conflict")
 
+    def complete_unleased(
+        self, part: CollectionPart, publication: CollectionPublication | None
+    ) -> None:
+        # Server-side finalization has no worker lease; register the immutable
+        # result without the running/lease_token fence used by worker completion.
+        with self._connection() as conn:
+            result = conn.execute(
+                """UPDATE qtrade_data.collection_part SET state=%s,publication=%s::jsonb,
+                error_code=NULL,wait_reason=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
+                WHERE scope_id=%s AND part_id=%s AND state<>'completed'""",
+                (
+                    "completed" if publication else "no_data",
+                    publication.model_dump_json() if publication else None,
+                    part.request.scope_id,
+                    part.part_id,
+                ),
+            )
+            if result.rowcount != 1:
+                raise DataFailure("conflict")
+
     def fail(self, part: CollectionPart, code: str, retry_at: datetime | None) -> None:
         with self._connection() as conn:
             conn.execute(

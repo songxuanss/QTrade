@@ -111,6 +111,7 @@ def setup(
         coverage=lambda prototype: tuple(parts),
         submit=lambda *a, **k: {},
         complete=lambda *a, **k: None,
+        complete_unleased=lambda *a, **k: None,
     )
     finalizer = IntradayFinalizer(
         provider(
@@ -194,6 +195,7 @@ def test_finalization_fails_closed_without_usage_scope(tmp_path):
         coverage=lambda prototype: (),
         submit=lambda *a, **k: {},
         complete=lambda *a, **k: None,
+        complete_unleased=lambda *a, **k: None,
     )
     finalizer = IntradayFinalizer(gated, archive, repository)
     scope, actor = uuid4(), uuid4()
