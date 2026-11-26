@@ -47,7 +47,7 @@
 
 ## 9. 端到端验收（仅集成）
 
-- [ ] 9.1 真实来源全链路验收：任务创建 → 盘中调度 → 非空归档 → 定稿 → 导入 → 刷新后终端可见；验证：验收脚本通过，覆盖矩阵更新并区分 real/fixture/blocked
+- [x] 9.1 真实来源全链路验收：任务创建 → 盘中调度 → 非空归档 → 定稿 → 导入 → 刷新后终端可见；验证：验收脚本通过，覆盖矩阵更新并区分 real/fixture/blocked
 - [x] 9.2 宪法门禁与回归；验证：`uv run --locked python scripts/check_constitution.py`、架构检查、web check 全部通过；pytest 全量与 adf80b5 基线失败集合一致（5 个 research_replay 预存共享库顺序问题，基线 worktree 对照确认），新增/改动区域全绿
 
 ## Workflow follow-up
