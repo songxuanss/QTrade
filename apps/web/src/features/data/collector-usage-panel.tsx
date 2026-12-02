@@ -5,6 +5,10 @@ import { readCollectorUsage } from "../../app/workspace/collector-actions";
 import type { UsageSnapshot, UsageBudget } from "./collector-usage-types";
 import styles from "./collector-usage-panel.module.css";
 
+const kibFormat = new Intl.NumberFormat("zh-CN", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 const reasons = {
   source_daily: "来源当日信用不足；等待预算重置，或由管理员调整配置。",
   scope_daily: "当前空间当日信用不足；等待预算重置，或由管理员调整配置。",
@@ -153,7 +157,7 @@ export function CollectorUsagePanel() {
               拒绝 <b>{snapshot.denial_count}</b>
             </span>
             <span>
-              响应 <b>{(snapshot.response_bytes / 1024).toFixed(1)} KiB</b>
+              响应 <b>{kibFormat.format(snapshot.response_bytes / 1024)} KiB</b>
             </span>
           </div>
           <p>

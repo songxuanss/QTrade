@@ -254,9 +254,11 @@ export function CollectorJobDetail({
                   {part.publication && (
                     <>
                       <p>
-                        {part.publication.record_count.toLocaleString()}{" "}
+                        {part.publication.record_count.toLocaleString("zh-CN")}{" "}
                         条标准记录 ·{" "}
-                        {part.publication.raw_record_count.toLocaleString()}{" "}
+                        {part.publication.raw_record_count.toLocaleString(
+                          "zh-CN",
+                        )}{" "}
                         条原始记录
                       </p>
                       {part.publication.evidence?.opening_boundary_semantics ===

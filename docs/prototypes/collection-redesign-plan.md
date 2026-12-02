@@ -47,3 +47,16 @@
 2. `Intl.DateTimeFormat` 替换日期格式化；数字列 `tabular-nums`。
 3. web check（lint/format/typecheck/vitest）+ 受影响 Playwright 快照在 Ubuntu 24 字体环境再生成。
 4. 保留 `data_view`/`monitor_view` 旧参数别名重定向。
+
+## 实施记录
+
+- 阶段 1（已提交）：`5d05cd68` Intl 日期 + tabular-nums；`10a82d61` 删遗留兼容 tab（深链别名保留）。
+- 阶段 2（2026-12-02，表格与布局清晰度）：行情表改报价网格形态（有界滚动 + sticky 表头 +
+  行 hover + 排序方向指示 + 表头焦点环）；采集范围栏 desktop sticky（mobile 保持底部固定栏）；
+  结果表行 hover；涨跌幅/字节数改 `Intl.NumberFormat`；报价时间显式 Asia/Shanghai；
+  加载态补 …；搜索 placeholder 给示例；strategy 输入 `:focus` 升级 `:focus-visible`。
+  验证：web check 全绿（129 vitest）、auth e2e 16/16、baseline e2e 7/7 零回归；
+  仅 `data-results-{desktop,mobile}` 快照因阶段 1 删 tab 的预期差异在锁定字体环境再生成；
+  browse 实机目验行情表与 sticky 范围栏（scroll 900 时 bar top=8）。
+- 阶段 3（待实施）：顶层 4→3 IA 合并、覆盖矩阵主视图、配置抽屉、质量内联列；
+  遗留 minor：图表 tooltip/缺口时长 toFixed、自选移除 undo、>50 列表虚拟化。
