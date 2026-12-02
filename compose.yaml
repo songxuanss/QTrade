@@ -4,6 +4,9 @@ x-python: &python
   build:
     context: .
     dockerfile: Dockerfile.python
+    # Same rationale as compose.collector.yaml: hosts without bridge egress
+    # need host networking for dependency downloads during the build.
+    network: host
     args:
       QTRADE_BUILD_REVISION: ${QTRADE_BUILD_REVISION:-unknown}
   environment:
@@ -55,6 +58,7 @@ x-python: &python
 services:
   postgres:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: qtrade
       POSTGRES_PASSWORD: qtrade-local-only
@@ -68,6 +72,7 @@ services:
 
   market-db:
     image: timescale/timescaledb:2.30.2-pg17@sha256:b346edcdb51a1fd6020e3965e0bd1c9f3406fa6d5fbce1e28f4852587ef934e2
+    restart: unless-stopped
     environment:
       POSTGRES_USER: qtrade
       POSTGRES_PASSWORD: qtrade-market-local-only
@@ -95,6 +100,7 @@ services:
 
   valkey:
     image: valkey/valkey:8-alpine
+    restart: unless-stopped
     command: ["valkey-server", "--appendonly", "yes"]
     volumes: ["valkey-data:/data"]
     healthcheck:
@@ -107,6 +113,7 @@ services:
     build:
       context: .
       dockerfile: infra/minio/Dockerfile
+    restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: qtrade-local
@@ -188,6 +195,7 @@ services:
     command: ["uvicorn", "qtrade_realtime.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
   web:
+    restart: unless-stopped
     build:
       # The Next.js app is self-contained; a repo-root context cannot be used
       # because .dockerignore excludes apps/web from the shared build context.

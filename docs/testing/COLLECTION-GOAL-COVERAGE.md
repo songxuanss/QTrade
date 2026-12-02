@@ -6,6 +6,8 @@
 
 2026-10-25继续目标：[来源JSON歧义拒绝](COLLECTION-SUPPLIER-JSON-2026-10-25.md)。新增28项受控HTTP/四类别边界用例，最终相关用量回归47通过、2项Linux传输用例排除；缓存扩大回归另有10项Linux目录fsync平台失败。精确响应捕获回调先于拒绝，拒绝重复键/非有限值/非法业务码，不代表真实持久化或部署闭环。当前Windows五个既有服务端口连接拒绝、无Git仓库元数据；完整Linux回归及UI真实验收待恢复，4.1不勾选，整体19/42保持。
 
+2026-12-02 部署+浏览器实测增量：[ACCEPTANCE-DEPLOY-BROWSER-2026-12-02](../operations/ACCEPTANCE-DEPLOY-BROWSER-2026-12-02.md)。主机重启后并行栈自当前 main 重建（web 重启策略与构建 network:host 修复）；Chrome 实机逐项实测：登录/权限、工作台四视图、一键采集全链路（任务→worker→供应商→非空原始批次→market_bar→终端可见→刷新深链持久）、盘中活体链路（provisional 导入链+freshness late→current+告警认领/确认）、盘中面板双视口、市场终端已发布 K 线、迁移工具 export/verify 989 文件复验通过。回测 UI 提交 400 通用错误未解决（F1，回测/报告本轮不计通过）；MaiRui metadata 403 为两栈共有的外部预存限制（F2）。
+
 目标已由用户于 2026-10-12 启用；原目标文件的“待启用”行不改变当前授权。此台账逐条保留目标要求，不以现有实现重新定义完成条件。
 
 目标 SHA-256：`a690c23ca5d49ae3c14b21a59d20fbeebc8edcfba22a201c98e03345d5ca9da6`。验收主入口：`http://127.0.0.1:13000/workspace/data`。
