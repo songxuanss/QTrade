@@ -201,6 +201,8 @@ services:
       # because .dockerignore excludes apps/web from the shared build context.
       context: apps/web
       dockerfile: Dockerfile
+      # Same no-bridge-egress rationale as x-python above.
+      network: host
       args:
         QTRADE_BUILD_REVISION: ${QTRADE_BUILD_REVISION:-unknown}
     environment:

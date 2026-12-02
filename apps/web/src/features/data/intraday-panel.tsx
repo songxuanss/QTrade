@@ -15,8 +15,16 @@ const statusLabels: Record<IntradaySnapshot["status"], string> = {
 
 function barTime(value: string | null): string {
   if (!value) return "无观察";
+  // Explicit components: a bare Intl.DateTimeFormat("zh-CN") drops the time,
+  // which is the essential part of an intraday bar label.
   return new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
     hour12: false,
   }).format(new Date(value));
 }

@@ -26,7 +26,7 @@
     "@monaco-editor/react": "^4.7.0",
     "jose": "^6.2.12",
     "monaco-editor": "^0.57.0",
-    "next": "^16.4.3",
+    "next": "^16.4.6",
     "openid-client": "^6.8.8",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
@@ -42,7 +42,7 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.1.1",
     "eslint": "^9.39.5",
-    "eslint-config-next": "^16.0.0",
+    "eslint-config-next": "^16.4.6",
     "eslint-config-prettier": "^10.0.0",
     "happy-dom": "^21.0.4",
     "prettier": "^3.0.0",
