@@ -17,8 +17,8 @@
 
 | 能力 | v1 | 本树 | 验证入口 |
 | --- | --- | --- | --- |
-| 计划执行反馈（schedule execution feedback） | ✅ | ❌（未合并） | v1：计划运行后查反馈字段；本树无 |
-| 研究响应失败记录（research response failures） | ✅ | ❌ | v1 研究采集失败路径 |
+| 计划执行反馈（schedule execution feedback） | ✅ | ✅（2026-12-02 合并 `955c568f`） | 计划运行后查反馈字段 |
+| 研究响应失败记录（research response failures） | ✅ | ✅（同上合并） | 研究采集失败路径 |
 | 日线自动更新计划 | ✅ | ✅ | 数据工作台 → 来源与新鲜度 → 自动更新 |
 | **盘中分钟采集 lane**（intraday cadence + 已收盘过滤 + lag 证据闸门） | ❌ | ✅ | API `POST /v1/schedules`（cadence=intraday, interval_minutes=5）；无 lag 证据时启用被拒 |
 | **按粒度 freshness + 告警闭环** | ❌ | ✅ | `GET /v1/intraday/freshness`；notice claim/ack；worker 告警事件 `collection.freshness.intraday.*` |

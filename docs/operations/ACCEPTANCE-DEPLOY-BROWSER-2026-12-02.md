@@ -67,6 +67,35 @@
   影响。旧计划「9.1 定稿链路验证」因此 paused 并在 UI 披露原因（修复后重新启用）。
 - **F3（设计边界）**：盘中 cadence 创建仅 collector API（UI 自动更新表单为每日/每周/
   季度首日）；UI 负责盘中监控。与 PARALLEL-VERIFICATION 一致，非缺陷。
+- **F4（设计缺口，待 spec delta）**：收盘后 freshness 仍按盘中阈值判 late——最后已收盘
+  bar 15:00 之后从 15:06 起每天触发「盘中数据新鲜度异常」警告，次日 09:40「恢复」
+  （告警流 11-24/25/26 与本日均如此）。会话感知仅作用于调度，freshness 评估缺收盘态
+  （应为「已收盘/待定稿」而非 late）。本轮仅记录，不改行为。
+
+## 合并 `refactor-collection-ui` 与再部署（同日晚）
+
+- 判断：分支除 UI 阶段 1/2 外，还携带已批准但一直未进 main 的 v1 feedback 移植
+  （7 提交、含 openspec delta、10 测试文件、无新迁移）与 Epic 9 backlog，长期分叉风险
+  高于合并风险 → 整分支合并。
+- 合并前清理：分支误入库的 `.venv` 符号链接（指向 QTrade_v1 绝对路径）已停止追踪并修
+  `.gitignore`（`.venv/` 目录模式匹配不到符号链接）。
+- 冲突仅 `docs/testing/COLLECTION-GOAL-COVERAGE.md`：分支副本是 QTrade 台账与 v1 变体
+  台账的重复拼接（损坏产物），采用 main 版本。
+- 合并树验证：openspec strict 两个 change 均 valid；宪法检查通过；web check 129 vitest、
+  auth e2e 16/16、baseline e2e 7/7 零快照回归（apps/web 与分支逐字节一致）；
+  pytest feedback/intraday/collection 集在一次性库 `research_test_*` 上 119 passed，
+  独立 collector PG 配置后 22 passed，零失败。合并提交 `955c568f`。
+- 再部署：api/worker/web/collector 自 `955c568f` 重建；api revision=955c568f、migrate
+  exit=0、collector lag=60/authorizer=18001 保持。部署态复验：真实数据行情表（600519.SH
+  1,481.78 · -0.36% · 123,300，▲ 排序、Intl 百分比、hover 高亮）；任务视图遗留
+  「兼容采集任务」tab 已移除；下载视图范围栏 scroll 900 时 top=8 sticky；盘中面板正常。
+- 合并暴露并修复的回归：阶段 1 的 `Intl.DateTimeFormat("zh-CN", {hour12:false})` 在
+  zh-CN 下默认只出日期，盘中面板「最后已收盘 bar」丢了时间。改为显式年月日时分秒分量，
+  部署态复验显示「2026/12/2 15:00:00」。
+- Next.js 安全通告：`next build` 当晚开始将 16.4.3 的已知漏洞判为致命（exit 1）；
+  按安全策略升到同大版本最新安全版 16.4.6（含 eslint-config-next），check/build/
+  auth 16/baseline 7 全绿。lock 变化使容器 `npm ci` 缓存失效并撞上 bridge 无出口，
+  `compose.yaml` web 构建同样加 `network: host`。
 
 ## 边界
 
