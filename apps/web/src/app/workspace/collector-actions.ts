@@ -67,18 +67,42 @@ export async function readCollectorQuality(
 export async function readCollectorProcessingFailures(
   job: string,
   part: string,
-) {
-  if (![job, part].every((value) => /^[a-f0-9-]{36}$/.test(value)))
+): Promise<{
+  failures?: import("../../features/data/collector-types").CollectorProcessingFailure[];
+  error?: string;
+}> {
+  if (
+    ![job, part].every((value) =>
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
+        value,
+      ),
+    )
+  )
     return { error: "invalid_input" };
-  const response = await workspaceRequest(
-    `data/collector/jobs/${job}/parts/${part}/processing-failures`,
+  // Separate wire versions preserve the old normalization endpoint. This
+  // presentation combines safe metadata only, never supplier response bodies.
+  const responses = await Promise.all([
+    workspaceRequest(
+      `data/collector/jobs/${job}/parts/${part}/processing-failures`,
+    ),
+    workspaceRequest(
+      `data/collector/jobs/${job}/parts/${part}/response-failures`,
+    ),
+  ]);
+  const unavailable = responses.find((response) => !response?.ok);
+  if (responses.some((response) => !response?.ok))
+    return { error: await failure(unavailable ?? null) };
+  const values = await Promise.all(
+    responses.map((response) => response!.json()),
   );
-  return response?.ok
-    ? {
-        failures:
-          (await response.json()) as import("../../features/data/collector-types").CollectorProcessingFailure[],
-      }
-    : { error: await failure(response) };
+  const failures =
+    values.flat() as import("../../features/data/collector-types").CollectorProcessingFailure[];
+  failures.sort(
+    (left, right) =>
+      Date.parse(left.failed_at) - Date.parse(right.failed_at) ||
+      left.failure_id.localeCompare(right.failure_id),
+  );
+  return { failures };
 }
 
 export async function saveCollectorPreferences(

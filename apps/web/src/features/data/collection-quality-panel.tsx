@@ -16,6 +16,20 @@ const statuses = {
   blocked: "发布阻断",
   no_observations: "无观测",
 };
+const responseActions = {
+  unverified:
+    "来源业务状态格式异常，本次响应已阻断。核对来源格式，修复后重试失败部分。",
+  unauthorized: "来源授权未通过。管理员应核对证书与订阅，修复后重试失败部分。",
+  rate_limited:
+    "来源限流。查看当前任务是否已安排退避重试；若已终止，恢复来源后重试失败部分。",
+  unavailable:
+    "响应暂不可用或格式异常。查看当前任务是否已安排重试；若已终止，恢复来源后重试失败部分。",
+};
+const responseReasons = {
+  http_status_rejected: "HTTP 状态未通过校验",
+  provider_status_rejected: "来源业务状态未通过校验",
+  invalid_json: "响应无法解码为有效 JSON",
+};
 const reasons: Record<string, string> = {
   raw_missing: "缺少转换前来源证据",
   record_invalid: "记录格式或数值不合法",
@@ -89,14 +103,35 @@ export function CollectionQualityPanel({
         </p>
       )}
       {processingFailures && processingFailures.length > 0 && (
-        <div aria-label="历史转换阻断记录">
-          <p>转换阶段曾被阻断；这些历史记录不代表当前发布状态。</p>
+        <div
+          aria-label={
+            processingFailures.some((f) => f.stage === "response_validation")
+              ? "历史响应与转换阻断记录"
+              : "历史转换阻断记录"
+          }
+        >
+          <p>
+            响应校验或转换阶段曾被阻断；这些历史记录不代表当前发布状态，任务可能仍在重试。
+          </p>
           {processingFailures.map((failure) => (
             <details
               key={failure.failure_id}
               open={processingFailures.length === 1}
             >
-              <summary>来源格式或转换校验失败 · 未生成可发布记录</summary>
+              <summary>
+                {failure.stage === "response_validation"
+                  ? (failure.reason && responseReasons[failure.reason]) ||
+                    "响应校验失败"
+                  : "来源格式或转换校验失败"}
+                {" · 本次未生成可发布记录"}
+              </summary>
+              {failure.stage === "response_validation" && (
+                <p>
+                  本次 HTTP 响应已留存，但尚未取得有效原始行；HTTP 200
+                  不代表采集成功。
+                  {responseActions[failure.error_code]}
+                </p>
+              )}
               <p>
                 检查版本：{failure.checker_version} · 转换版本：
                 {failure.mapping_version}

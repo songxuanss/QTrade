@@ -8,6 +8,11 @@
   border: 1px solid var(--border-subtle);
   border-radius: 9px;
   background: var(--surface);
+  /* Keep the active collection scope visible while scrolling long results,
+     like the instrument/context strip of a trading terminal. */
+  position: sticky;
+  top: 8px;
+  z-index: 6;
 }
 .barTitle {
   flex: 0 0 auto;
@@ -93,6 +98,9 @@
     align-items: stretch;
     flex-direction: column;
     gap: 8px;
+    /* The stacked mobile bar would eat the viewport when sticky; the fixed
+       bottom selection bar carries the context instead. */
+    position: static;
   }
   .catalogLink {
     align-self: flex-start;

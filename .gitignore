@@ -9,7 +9,7 @@
 
 # Local tools and virtual environments
 .tools/
-.venv/
+.venv
 venv/
 
 # Agent harness runtime state (session-local, never project source)

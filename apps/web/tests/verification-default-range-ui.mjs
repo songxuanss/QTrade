@@ -49,11 +49,13 @@ try {
   assert.equal(contract.last, range.last);
   assert.equal(contract.endpoint_semantics, "start_inclusive_end_exclusive");
   assert.equal(contract.availability, "estimated_not_verified");
-  const unsupported = await page.request.get(endpoint, {
+  const factorDefault = await page.request.get(endpoint, {
     params: { source: "mairui.factor.history", granularity: "1d" },
   });
-  assert.equal(unsupported.status(), 400);
-  assert.equal((await unsupported.json()).detail.code, "unsupported");
+  assert.equal(factorDefault.status(), 200);
+  const factorRange = await factorDefault.json();
+  assert.equal(factorRange.availability, "estimated_not_verified");
+  assert.match(factorRange.basis, /operator estimate next calendar day/);
   await expect(
     panel.getByRole("status").filter({ hasText: "开始包含、结束不包含" }),
   ).toBeVisible();

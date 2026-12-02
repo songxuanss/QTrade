@@ -95,6 +95,13 @@
   top: 0;
   background: var(--surface);
 }
+/* Row hover keeps the eye on one record across wide numeric columns. */
+.records tbody tr {
+  transition: background-color 120ms ease;
+}
+.records tbody tr:hover {
+  background: var(--surface-hover);
+}
 @media (max-width: 640px) {
   .taskPicker,
   .taskPicker label,

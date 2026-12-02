@@ -2,7 +2,9 @@ export type CollectorProcessingFailure = {
   failure_id: string;
   checker_version: string;
   mapping_version: string;
-  stage: "normalization";
+  stage: "normalization" | "response_validation";
+  error_code: "unverified" | "unauthorized" | "rate_limited" | "unavailable";
+  reason?: "http_status_rejected" | "provider_status_rejected" | "invalid_json";
   status: "blocked";
   normalized_record_count: null;
   raw_capture_ids: string[];

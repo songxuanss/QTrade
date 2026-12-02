@@ -11,15 +11,69 @@ from qtrade_data_contracts.research_publication import (
     ResearchPublicationManifest,
     ResearchQualityResult,
 )
+from qtrade_data_contracts.research_quality_read import ResearchQualityPage
 from qtrade_data_contracts.research_transport import ResearchPlan, ResearchQuery, ResearchRecordPage
 from qtrade_data_core.ports import DataFailure
 from qtrade_data_core.research import ResearchPublicationReference
 from qtrade_data_core.research_evidence import ResearchArchivePort
 from qtrade_data_core.research_quality import logical_key
+from qtrade_data_core.research_quality_read import summarize
 from qtrade_data_postgres.research import PostgresResearchEvidence
 
 
 class PostgresResearchPublications(PostgresResearchEvidence):
+    def quality_page(
+        self, scope: UUID, request_id: UUID, limit: int, after: UUID | None
+    ) -> ResearchQualityPage:
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise DataFailure("invalid_input")
+        with self._connection() as conn:
+            conn.execute("SET LOCAL statement_timeout='5s'")
+            self._plan(conn, scope, request_id)
+            before = None
+            if after is not None:
+                row = conn.execute(
+                    """SELECT (q.result->>'checked_at')::timestamptz
+                    FROM qtrade_data.research_quality q JOIN qtrade_data.research_artifact a
+                    ON (q.scope_id,q.artifact_id)=(a.scope_id,a.artifact_id)
+                    WHERE q.scope_id=%s AND a.request_id=%s AND q.quality_id=%s""",
+                    (scope, request_id, after),
+                ).fetchone()
+                if row is None:
+                    raise DataFailure("invalid_input")
+                before = row[0]
+            rows = conn.execute(
+                """SELECT q.result,a.artifact_id,a.manifest->>'records_sha256'
+                FROM qtrade_data.research_quality q
+                JOIN qtrade_data.research_artifact a
+                ON (q.scope_id,q.artifact_id)=(a.scope_id,a.artifact_id)
+                WHERE q.scope_id=%s AND a.request_id=%s AND
+                (%s::timestamptz IS NULL OR
+                 ((q.result->>'checked_at')::timestamptz,q.quality_id)<(%s,%s))
+                ORDER BY (q.result->>'checked_at')::timestamptz DESC,q.quality_id DESC LIMIT %s""",
+                (scope, request_id, before, before, after, limit + 1),
+            ).fetchall()
+        checks = []
+        for payload, artifact_id, records_hash in rows[:limit]:
+            try:
+                value = ResearchQualityResult.model_validate_json(json.dumps(payload))
+            except ValueError:
+                raise DataFailure("unverified") from None
+            # Request ownership comes from the scoped join. Avoid copying large
+            # RAW lineage once per check: this reads historical metadata, not bytes.
+            if (
+                (value.scope_id, value.artifact_id) != (scope, artifact_id)
+                or value.records_sha256 != records_hash
+            ):
+                raise DataFailure("unverified")
+            checks.append(summarize(value))
+        return ResearchQualityPage(
+            scope_id=scope,
+            request_id=request_id,
+            checks=tuple(checks),
+            next_id=checks[-1].quality_id if len(rows) > limit else None,
+        )
+
     def plan(self, scope: UUID, request_id: UUID) -> ResearchPlan:
         with self._connection() as conn:
             return self._plan(conn, scope, request_id)

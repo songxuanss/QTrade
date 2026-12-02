@@ -34,6 +34,7 @@ from qtrade_data_core.default_range import DefaultRange, natural_year_range
 from qtrade_data_core.normalization_input import PreparedCapture
 from qtrade_data_core.planning import TimePartition
 from qtrade_data_core.ports import DataFailure
+from qtrade_data_core.response_failure import ResponseRejected
 from qtrade_data_core.schedule_policy import CompletedBarLag
 from qtrade_data_core.usage_execution import UsageAttempt, UsageGate
 
@@ -99,12 +100,19 @@ class MaiRuiCollection:
         usage: UsageGate | None = None,
         request_timeout_seconds: float = 90,
         intraday_lag: CompletedBarLag | None = None,
+        factor_history_ready_minutes: int = 60,
     ):
         self.licence, self.pro, self.cache, self.pace = licence, pro, cache, pace
         self.intraday_lag = intraday_lag
         if type(partition_max_days) is not int or partition_max_days < 0:
             raise ValueError("invalid configured partition days")
         self.partition_max_days = partition_max_days
+        if (
+            type(factor_history_ready_minutes) is not int
+            or not 0 <= factor_history_ready_minutes < 1440
+        ):
+            raise ValueError("invalid configured factor history readiness")
+        self.factor_history_ready_minutes = factor_history_ready_minutes
         self.usage = usage
         if not 0 < request_timeout_seconds <= 300:
             raise ValueError("invalid supplier total timeout")
@@ -135,22 +143,40 @@ class MaiRuiCollection:
         Other categories require their own publication evidence. This estimate is
         an eligibility rule, never a claim that the supplier actually published.
         """
-        if source != "mairui.history.bars" or granularity != "1d":
+        if source not in {"mairui.history.bars", "mairui.factor.history"} or granularity != "1d":
             raise DataFailure("unsupported")
-        if not self.licence:
+        if not self.licence or (source == "mairui.factor.history" and not self.pro):
             raise DataFailure("unauthorized")
         if now.tzinfo is None:
             raise ValueError("explicit current timezone required")
         year = now.astimezone(ZONE).year
+        if source == "mairui.factor.history":
+            # The supplier documents daily-history append at day end, without
+            # a completion SLA. This configurable next-day estimate concerns
+            # stored daily observations, not each factor's recalculation cadence
+            # or historical knowledge time. Actual rows still require validation.
+            minutes = self.factor_history_ready_minutes
+            release, offset = time(minutes // 60, minutes % 60), 1
+            basis = (
+                "https://www.mairuiapi.com/factordata: history appended at day end; "
+                f"operator estimate next calendar day {release:%H:%M} Asia/Shanghai; "
+                "not a supplier completion guarantee or factor recalculation time"
+            )
+        else:
+            release, offset = time(17, 10), 0
+            basis = "https://www.mairuiapi.com/hsdata#history: daily estimated complete 17:10"
         days = tuple(date.fromisoformat(day) for day in self._calendar(year))
-        if not any(datetime.combine(day, time(17, 10), ZONE) <= now for day in days):
+        if not any(
+            datetime.combine(day + timedelta(days=offset), release, ZONE) <= now for day in days
+        ):
             days += tuple(date.fromisoformat(day) for day in self._calendar(year - 1))
         return natural_year_range(
             now,
             days,
             timezone="Asia/Shanghai",
-            release_time=time(17, 10),
-            basis="https://www.mairuiapi.com/hsdata#history: daily estimated complete 17:10",
+            release_time=release,
+            release_day_offset=offset,
+            basis=basis,
         )
 
     def trading_days(self, year: int) -> tuple[date, ...]:
@@ -268,7 +294,11 @@ class MaiRuiCollection:
                 instrument_kinds=("stock",),
                 mapping_version="mairui.factor-history.v1",
                 tier="paid",
-                limitations=("历史可知时间未验证，不能据此声称财务PIT回测就绪。",),
+                limitations=(
+                    "历史可知时间未验证，不能据此声称财务PIT回测就绪。",
+                    "历史表按日终追加；默认日期按配置的次日预计可取时间计算，不代表因子重算频率或来源完成保证。",
+                    "已验证的pe_ttm/roe_ttm年度样本与来源交易日历有缺日及日历外日期；保留原始值，不据采集完成认证历史完整。",
+                ),
             ),
         )
 
@@ -347,25 +377,28 @@ class MaiRuiCollection:
                     },
                 )
             if status in {401, 403}:
-                raise DataFailure("unauthorized")
+                raise ResponseRejected("unauthorized", "http_status_rejected")
             if status == 429:
-                raise DataFailure("rate_limited")
+                raise ResponseRejected("rate_limited", "http_status_rejected")
             if status != 200 or len(response.content) > 64_000_000:
-                raise DataFailure("unavailable")
-            data = decode_response(response.content)
+                raise ResponseRejected("unavailable", "http_status_rejected")
+            try:
+                data = decode_response(response.content)
+            except ValueError:
+                raise ResponseRejected("unavailable", "invalid_json") from None
             if isinstance(data, dict):
                 code = data.get("code")
                 # Missing code is a plain data envelope. An explicit code must
                 # be an integer: bool/decimal equality with 0/200 is not proof
                 # of success, and containers must not escape as TypeError.
                 if "code" in data and type(code) is not int:
-                    raise DataFailure("unavailable")
+                    raise ResponseRejected("unavailable", "provider_status_rejected")
                 if code in {108, 401, 403}:
-                    raise DataFailure("unauthorized")
+                    raise ResponseRejected("unauthorized", "provider_status_rejected")
                 if code in {429}:
-                    raise DataFailure("rate_limited")
+                    raise ResponseRejected("rate_limited", "provider_status_rejected")
                 if code not in {None, 0, 200}:
-                    raise DataFailure("unavailable")
+                    raise ResponseRejected("unavailable", "provider_status_rejected")
             error_code = None
             return data
         except DataFailure as error:

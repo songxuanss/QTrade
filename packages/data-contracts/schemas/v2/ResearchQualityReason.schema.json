@@ -1,0 +1,46 @@
+{
+  "$id": "urn:qtrade:data:v2:ResearchQualityReason",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "checks": {
+      "minimum": 1,
+      "title": "Checks",
+      "type": "integer"
+    },
+    "code": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+    },
+    "reason": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 2,
+      "default": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "severity": {
+      "enum": [
+        "block",
+        "warning"
+      ],
+      "title": "Severity",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "severity",
+    "reason",
+    "checks"
+  ],
+  "title": "ResearchQualityReason",
+  "type": "object"
+}

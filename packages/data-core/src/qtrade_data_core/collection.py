@@ -29,9 +29,12 @@ from qtrade_data_contracts.collection_quality import (
 from qtrade_data_contracts.normalization_input import NormalizationPayload
 from qtrade_data_contracts.planning import CollectionCostEstimate, CollectionPlanGuard
 from qtrade_data_contracts.processing_failure import CollectionProcessingFailure
+from qtrade_data_contracts.response_failure import CollectionResponseFailure, ProcessingFailure
+from qtrade_data_core.collection_failure import AtomicCollectionFailure, schedule_failure_reason
 from qtrade_data_core.collection_quality import RULE_VERSION, evaluate
 from qtrade_data_core.diagnostics import collection_context
 from qtrade_data_core.ports import DataAuthorizer, DataFailure
+from qtrade_data_core.response_failure import ResponseRejected
 from qtrade_data_core.schedule_approval import ScheduleExecutionApproval
 from qtrade_data_core.usage import DenialReason, UsageDenied
 from qtrade_data_core.usage_execution import UsageIdentity, usage_identity, usage_scope
@@ -96,11 +99,9 @@ class CollectionProvider(Protocol):
 
 
 class CollectionArchive(Protocol):
-    def processing_failures(
-        self, part: CollectionPart
-    ) -> tuple[CollectionProcessingFailure, ...]: ...
+    def processing_failures(self, part: CollectionPart) -> tuple[ProcessingFailure, ...]: ...
     def record_processing_failure(
-        self, part: CollectionPart, failure: CollectionProcessingFailure
+        self, part: CollectionPart, failure: ProcessingFailure
     ) -> None: ...
     def qualities(self, part: CollectionPart) -> tuple[CollectionQualityResult, ...]: ...
     def capture_raw(
@@ -394,7 +395,7 @@ class CollectionService:
 
     def processing_failures(
         self, actor_id: UUID, scope_id: UUID, job_id: UUID, part_id: UUID
-    ) -> tuple[CollectionProcessingFailure, ...]:
+    ) -> tuple[ProcessingFailure, ...]:
         self.auth.require(actor_id, scope_id, "read")
         part = self.repository.part_for_job(scope_id, job_id, part_id)
         if part.request.scope_id != scope_id or part.part_id != part_id:
@@ -520,8 +521,50 @@ class CollectionService:
                 extra={"event": "part_budget_wait", "stage": stage, "error_code": "rate_limited"},
             )
         except DataFailure as error:
+            failure_stage = stage
             failure_code = error.code
-            if error.code == "unverified" and stage == "provider_transform" and source_captured:
+            if (
+                isinstance(error, ResponseRejected)
+                and stage == "provider_acquisition"
+                and any(c.kind == "http_response" for c in captures)
+            ):
+                # HTTP evidence is not usable RAW rows. Persist a separate v2
+                # attempt check without fabricating a normalized record count or
+                # turning an automatic retry into a terminal task failure.
+                refs = tuple(
+                    sorted({c.capture_id for c in captures if c.kind == "http_response"}, key=str)
+                )
+                body = {
+                    "part": str(part.part_id),
+                    "attempt": part.attempt,
+                    "mapping": part.mapping_version,
+                    "raw": [str(v) for v in refs],
+                    "checker": "collection-response-validation.v1",
+                    "reason": error.reason,
+                    "error_code": error.code,
+                }
+                try:
+                    response_failure = CollectionResponseFailure(
+                        schema_version=2,
+                        failure_id=uuid5(part.part_id, digest(body)),
+                        scope_id=part.request.scope_id,
+                        part_id=part.part_id,
+                        job_id=part.job_id,
+                        attempt=part.attempt,
+                        checker_version="collection-response-validation.v1",
+                        mapping_version=part.mapping_version,
+                        stage="response_validation",
+                        reason=error.reason,
+                        error_code=error.code,
+                        status="blocked",
+                        raw_capture_ids=refs,
+                        failed_at=datetime.now(UTC),
+                    )
+                    self.archive.record_processing_failure(part, response_failure)
+                except Exception:
+                    failure_code = "unavailable"
+                    stage = "failure_archive"
+            elif error.code == "unverified" and stage == "provider_transform" and source_captured:
                 # A rejected conversion never produced a complete standard
                 # record set. Keep its quantity unknown, and retain references
                 # rather than copying supplier bodies into diagnostic records.
@@ -561,9 +604,19 @@ class CollectionService:
             )
             retry = failure_code in {"rate_limited", "timeout", "unavailable"} and part.attempt < 8
             delay = min(3600, 30 * 2 ** min(part.attempt - 1, 6))
-            self.repository.fail(
-                part, failure_code, datetime.now(UTC) + timedelta(seconds=delay) if retry else None
-            )
+            retry_at = datetime.now(UTC) + timedelta(seconds=delay) if retry else None
+            if isinstance(self.repository, AtomicCollectionFailure):
+                # Preserve the original classified source/authorization failure
+                # even if saving its diagnostic later failed. Do not mistake
+                # an archive outage for invalid supplier credentials.
+                self.repository.fail_with_context(
+                    part,
+                    failure_code,
+                    retry_at,
+                    schedule_failure_reason(failure_stage, error.code, terminal=not retry),
+                )
+            else:
+                self.repository.fail(part, failure_code, retry_at)
         except Exception:
             logger.warning(
                 "part_failed",

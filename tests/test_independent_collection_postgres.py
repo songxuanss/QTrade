@@ -569,3 +569,68 @@ def test_real_prepared_adapter_worker_keeps_checkpoint_and_published_bytes(stora
     assert service.archive.records(publication) == result.records
     assert service.archive.raw_records(publication) == result.raw
     assert len(result.records) == 1
+
+
+@pytest.mark.parametrize(
+    "status,body,expected",
+    [(401, b"private-fixture-denied", "failed"), (200, b"private-fixture-not-json", "waiting")],
+)
+def test_response_validation_check_survives_queue_restart_and_retry(
+    storage, status, body, expected
+):
+    import httpx
+
+    from qtrade_data_contracts.response_failure import CollectionResponseFailure
+
+    service, req, url = storage
+
+    def rejected(request):
+        if "tcalendar" in request.url.path:
+            return httpx.Response(200, json=["20250901"])
+        return httpx.Response(status, content=body)
+
+    provider = MaiRuiCollection(
+        "fixture-only",
+        pro=True,
+        cache=service.archive.root / "response-cache",
+        client=httpx.Client(transport=httpx.MockTransport(rejected)),
+    )
+    provider.names = lambda ids: dict.fromkeys(ids, "受控响应拒绝fixture")
+    service.providers = (provider,)
+    preview = service.preview(req)
+    job = service.submit(req, preview.coverage_version)
+    task = service.run_once()
+    restored = PostgresJobs(url)
+    state = restored.job(req.scope_id, req.request_id)
+    assert state["state"] == expected and state["parts"][0]["publication"] is None
+    checks = service.processing_failures(req.actor_id, req.scope_id, req.request_id, task.part_id)
+    assert len(checks) == 1 and isinstance(checks[0], CollectionResponseFailure)
+    assert FileCollectionArchive(service.archive.root).processing_failures(task) == checks
+    assert not any(
+        p["publication_id"] == str(task.part_id) for p in restored.deliveries("response-check")
+    )
+    for scope, job in ((uuid4(), req.request_id), (req.scope_id, uuid4())):
+        with pytest.raises(DataFailure):
+            service.processing_failures(req.actor_id, scope, job, task.part_id)
+    if expected == "waiting":
+        # The original retry policy is unchanged. A later valid response can
+        # publish, while the old attempt check and archived bytes stay immutable.
+        def accepted(request):
+            return httpx.Response(
+                200,
+                json=[dict(t="2025-09-01 09:35:00", o=3.2, h=3.3, l=3.1, c=3.25, v=1, a=325, sf=0)],
+            )
+
+        provider.client = httpx.Client(transport=httpx.MockTransport(accepted))
+        with psycopg.connect(url) as conn:
+            conn.execute(
+                "UPDATE qtrade_data.collection_part SET next_attempt_at=now()-interval '1 second' "
+                "WHERE scope_id=%s AND part_id=%s AND state='waiting'",
+                (req.scope_id, task.part_id),
+            )
+        assert service.run_once() is not None
+        assert restored.job(req.scope_id, req.request_id)["state"] == "completed"
+        assert (
+            service.processing_failures(req.actor_id, req.scope_id, req.request_id, task.part_id)
+            == checks
+        )

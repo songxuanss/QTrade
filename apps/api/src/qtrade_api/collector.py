@@ -21,6 +21,8 @@ from qtrade_contracts.collection_preferences import CollectionPreferences
 from qtrade_data_contracts.collection import CollectionJobRequest, CollectionWireRequest
 from qtrade_data_contracts.research_acquisition import ResearchResponsePage
 from qtrade_data_contracts.research_planning import ResearchSubmission
+from qtrade_data_contracts.research_quality_read import ResearchQualityPage
+from qtrade_data_contracts.research_response_failure import ResearchResponseFailurePage
 from qtrade_data_contracts.research_transport import (
     DateAxis,
     ResearchKind,
@@ -361,6 +363,16 @@ def collector_router(
     ) -> Any:
         return remote("GET", f"/v1/jobs/{job_id}/parts/{part_id}/processing-failures", access)
 
+    @router.get("/jobs/{job_id}/parts/{part_id}/response-failures")
+    def response_failures(
+        response: Response,
+        job_id: UUID,
+        part_id: UUID,
+        access: Annotated[WorkspaceAccess, Depends(security.workspace(Permission.READ))],
+    ) -> Any:
+        response.headers["Cache-Control"] = "no-store"
+        return remote("GET", f"/v2/jobs/{job_id}/parts/{part_id}/response-failures", access)
+
     @router.get("/jobs/{job_id}/parts/{part_id}/quality")
     def qualities(
         job_id: UUID,
@@ -468,6 +480,62 @@ def collector_router(
         access: Annotated[WorkspaceAccess, Depends(security.workspace(Permission.READ))],
     ) -> Any:
         return remote("GET", f"/v2/research/jobs/{request_id}/processing-failures", access)
+
+    @router.get("/research/jobs/{request_id}/quality-checks")
+    def research_quality_checks(
+        response: Response,
+        request_id: UUID,
+        access: Annotated[WorkspaceAccess, Depends(security.workspace(Permission.READ))],
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+        after_id: UUID | None = None,
+    ) -> ResearchQualityPage:
+        params = {"limit": str(limit)}
+        if after_id is not None:
+            params["after_id"] = str(after_id)
+        value = remote(
+            "GET", f"/v2/research/jobs/{request_id}/quality-checks", access, params=params
+        )
+        try:
+            page = ResearchQualityPage.model_validate_json(json.dumps(value))
+        except ValueError:
+            raise HTTPException(503, detail={"code": "unavailable"}) from None
+        if (
+            (page.scope_id, page.request_id) != (access.workspace.workspace_id, request_id)
+            or len(page.checks) > limit
+            or (page.next_id is not None and len(page.checks) != limit)
+            or any(c.quality_id == after_id for c in page.checks)
+        ):
+            raise HTTPException(503, detail={"code": "unavailable"})
+        response.headers["Cache-Control"] = "no-store"
+        return page
+
+    @router.get("/research/jobs/{request_id}/response-failures")
+    def research_response_failures(
+        response: Response,
+        request_id: UUID,
+        access: Annotated[WorkspaceAccess, Depends(security.workspace(Permission.READ))],
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+        after_id: UUID | None = None,
+    ) -> ResearchResponseFailurePage:
+        params = {"limit": str(limit)}
+        if after_id is not None:
+            params["after_id"] = str(after_id)
+        value = remote(
+            "GET", f"/v2/research/jobs/{request_id}/response-failures", access, params=params
+        )
+        try:
+            page = ResearchResponseFailurePage.model_validate_json(json.dumps(value))
+        except ValueError:
+            raise HTTPException(503, detail={"code": "unavailable"}) from None
+        if (
+            (page.scope_id, page.request_id) != (access.workspace.workspace_id, request_id)
+            or len(page.failures) > limit
+            or (page.next_id is not None and len(page.failures) != limit)
+            or any(f.failure_id == after_id for f in page.failures)
+        ):
+            raise HTTPException(503, detail={"code": "unavailable"})
+        response.headers["Cache-Control"] = "no-store"
+        return page
 
     @router.get("/research/jobs/{request_id}/response-receipts")
     def research_response_receipts(

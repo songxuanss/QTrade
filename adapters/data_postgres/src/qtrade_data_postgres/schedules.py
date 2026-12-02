@@ -232,7 +232,7 @@ class PostgresSchedules:
             # dispatchers cannot advance this plan after control is acknowledged.
             conn.execute(
                 "UPDATE qtrade_data.collection_schedule SET state=%s,pause_reason=NULL,"
-                "lease_id=NULL,lease_until=NULL,updated_at=now() "
+                "lease_id=NULL,lease_until=NULL,updated_at=now(),control_epoch=control_epoch+1 "
                 "WHERE scope_id=%s AND schedule_id=%s",
                 (state, scope, schedule),
             )

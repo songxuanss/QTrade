@@ -15,10 +15,10 @@ const statusLabels: Record<IntradaySnapshot["status"], string> = {
 
 function barTime(value: string | null): string {
   if (!value) return "无观察";
-  return new Date(value).toLocaleString("zh-CN", {
+  return new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",
     hour12: false,
-  });
+  }).format(new Date(value));
 }
 
 /** Intraday monitoring renders nothing until real observations exist, so the

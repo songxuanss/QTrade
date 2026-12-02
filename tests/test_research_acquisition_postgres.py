@@ -10,6 +10,7 @@ from test_bounded_supplier_http import source as tcp_source_fixture
 from test_research_evidence import NOW
 from test_research_evidence_postgres import database as isolated_database
 from test_research_interface import request
+from test_research_response_failure import rejection
 
 from qtrade_data_core.ports import DataFailure
 from qtrade_data_core.research import ResearchService
@@ -112,6 +113,7 @@ def test_ambiguous_json_persists_exact_response_without_raw_or_publication(
         (401, b"private-fixture-denial", "unauthorized"),
         (200, b"not-json-private-fixture", "unavailable"),
         (200, b'{"code":403,"message":"private-fixture"}', "unauthorized"),
+        (200, b'{"data":"private-fixture-invalid-rows"}', "unverified"),
         (200, b'[{"jzrq":"invalid-report"}]', "unverified"),
     ],
 )
@@ -126,6 +128,14 @@ def test_response_survives_status_decode_and_conversion_failure(
     assert FileResearchArchive(tmp_path).response_body(receipt) == body
     assert "private-fixture" not in receipt.model_dump_json()
     assert "body_base64" not in receipt.model_dump_json()
+    checks = PostgresResearchResponses(database).failures(plan, 20, None).failures
+    if body == b'[{"jzrq":"invalid-report"}]':
+        assert not checks  # This is a later RAW conversion failure.
+    else:
+        (check,) = checks
+        assert check.receipt == receipt
+        assert check.error_code == error and check.normalized_record_count is None
+        assert "private-fixture" not in check.model_dump_json()
     assert not list(archive.root.glob("*/*/artifact-manifest.json"))
     assert repository.stage(plan.request.scope_id, plan.request.request_id) in {
         "registered",
@@ -156,6 +166,44 @@ def test_index_failure_aborts_before_decode_but_private_bytes_survive(database, 
     assert repository.stage(plan.request.scope_id, plan.request.request_id) == "registered"
     assert len(list(archive.root.glob("*/*/responses/*.bin"))) == 1
     assert not list(archive.root.glob("*/*/raw-manifest.json"))
+
+
+def test_failure_checks_immutable_paging_first_timestamp_and_wrong_receipt(database, tmp_path):
+    plan, _, archive, repository, store, _ = prepare(database, tmp_path, 200, b"[]")
+    repository.register(plan)
+    values = []
+    for _ in range(5):
+        check = rejection(archive, plan)
+        store.append(plan, check.receipt)
+        store.append_failure(plan, check)
+        store.append_failure(plan, check.model_copy(update={"failed_at": NOW + timedelta(days=1)}))
+        values.append(check)
+    cursor, received = None, []
+    for _ in range(3):
+        page = PostgresResearchResponses(database).failures(plan, 2, cursor)
+        received.extend(page.failures)
+        cursor = page.next_id
+    assert cursor is None and received == sorted(
+        values, key=lambda f: (f.failed_at, str(f.failure_id)), reverse=True
+    )
+    with pytest.raises(DataFailure, match="invalid_input"):
+        store.failures(plan, 2, uuid4())
+    for command in (
+        "UPDATE qtrade_data.research_response_failure SET payload=payload",
+        "DELETE FROM qtrade_data.research_response_failure",
+        "TRUNCATE qtrade_data.research_response_failure",
+    ):
+        with psycopg.connect(database, autocommit=True) as conn, pytest.raises(psycopg.Error):
+            conn.execute(command)
+    check = values[0]
+    forged = check.model_copy(
+        update={
+            "receipt": check.receipt.model_copy(update={"captured_at": NOW - timedelta(seconds=1)})
+        }
+    )
+    with pytest.raises(DataFailure, match="unavailable"):
+        store.append_failure(plan, forged)
+    assert store.failures(plan, 20, None).failures == tuple(received)
 
 
 def test_immutable_scoped_latest_keyset_pages_and_restart(database, tmp_path):
@@ -252,6 +300,7 @@ def test_real_tcp_partial_response_is_archived_not_published(
     receipts = store.page(plan, 20, None).receipts
     if route == "preheaders":
         assert not receipts  # Connection failure must not invent an HTTP response.
+        assert not store.failures(plan, 20, None).failures
     else:
         (receipt,) = receipts
         assert receipt.complete is False and receipt.http_status == 200
@@ -261,6 +310,9 @@ def test_real_tcp_partial_response_is_archived_not_published(
         else:
             assert retained == body
         assert receipt.body_bytes == len(retained)
+        (check,) = store.failures(plan, 20, None).failures
+        assert check.reason == "response_incomplete" and check.error_code == error
+        assert check.receipt == receipt and check.normalized_record_count is None
     assert repository.stage(plan.request.scope_id, plan.request.request_id) == "registered"
     assert not list(archive.root.glob("*/*/raw-manifest.json"))
     with psycopg.connect(database) as conn:

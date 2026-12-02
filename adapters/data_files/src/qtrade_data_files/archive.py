@@ -10,6 +10,7 @@ from uuid import UUID, uuid4, uuid5
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from pydantic import TypeAdapter
 
 from qtrade_data_contracts.collection import (
     CollectedBar,
@@ -24,9 +25,11 @@ from qtrade_data_contracts.normalization_input import (
     CollectionNormalizationInput,
     NormalizationPayload,
 )
-from qtrade_data_contracts.processing_failure import CollectionProcessingFailure
+from qtrade_data_contracts.response_failure import CollectionResponseFailure, ProcessingFailure
 from qtrade_data_core.collection import CollectionPart, CollectionResult
 from qtrade_data_core.ports import DataFailure
+
+FAILURE: TypeAdapter[ProcessingFailure] = TypeAdapter(ProcessingFailure)
 
 
 class FileCollectionArchive:
@@ -283,9 +286,7 @@ class FileCollectionArchive:
         except (OSError, ValueError, TypeError, KeyError, pa.ArrowException):
             raise DataFailure("unverified") from None
 
-    def record_processing_failure(
-        self, part: CollectionPart, failure: CollectionProcessingFailure
-    ) -> None:
+    def record_processing_failure(self, part: CollectionPart, failure: ProcessingFailure) -> None:
         if (
             failure.scope_id,
             failure.part_id,
@@ -297,11 +298,15 @@ class FileCollectionArchive:
         directory = self._directory(part.request.scope_id, part.part_id)
         # References must belong to this exact persisted attempt, not another
         # workspace or an unrelated task. No raw body is exposed by the check.
+        total_response_bytes = 0
         try:
             for capture_id in failure.raw_capture_ids:
-                receipt = CollectionRawCapture.model_validate_json(
-                    (directory / "source-captures" / f"receipt-{capture_id}.json").read_bytes()
-                )
+                receipt_path = directory / "source-captures" / f"receipt-{capture_id}.json"
+                with receipt_path.open("rb") as stream:
+                    metadata = stream.read(64 * 1024 + 1)
+                if len(metadata) > 64 * 1024:
+                    raise DataFailure("unavailable")
+                receipt = CollectionRawCapture.model_validate_json(metadata)
                 if (
                     receipt.capture_id != capture_id
                     or receipt.actor_id != part.request.actor_id
@@ -311,6 +316,37 @@ class FileCollectionArchive:
                     ).is_file()
                 ):
                     raise DataFailure("unavailable")
+                if isinstance(failure, CollectionResponseFailure):
+                    identity = uuid5(
+                        part.part_id,
+                        f"{receipt.kind}:{receipt.lease_token}:{receipt.attempt}:{receipt.content_sha256}",
+                    )
+                    if (
+                        receipt.kind != "http_response"
+                        or receipt.lease_token != part.lease_token
+                        or receipt.capture_id != identity
+                    ):
+                        raise DataFailure("forbidden")
+                    # Reject a forged/missing response reference before saving
+                    # the check. Bound the private envelope, verify exact bytes
+                    # and never echo supplier content in public diagnostics.
+                    payload_path = (
+                        directory / "source-captures" / f"payload-{receipt.content_sha256}.json"
+                    )
+                    checksum = sha256()
+                    response_bytes = 0
+                    with payload_path.open("rb") as stream:
+                        while block := stream.read(1024 * 1024):
+                            response_bytes += len(block)
+                            total_response_bytes += len(block)
+                            if (
+                                response_bytes > 96 * 1024 * 1024
+                                or total_response_bytes > 256 * 1024 * 1024
+                            ):
+                                raise DataFailure("unavailable")
+                            checksum.update(block)
+                    if checksum.hexdigest() != receipt.content_sha256:
+                        raise DataFailure("unavailable")
                 if (
                     receipt.scope_id,
                     receipt.part_id,
@@ -329,7 +365,7 @@ class FileCollectionArchive:
             raise DataFailure("unavailable") from None
         path = directory / f"processing-failure-{failure.failure_id}.json"
         if path.exists():
-            existing = CollectionProcessingFailure.model_validate_json(path.read_bytes())
+            existing = FAILURE.validate_json(path.read_bytes())
             if existing.model_dump(exclude={"failed_at"}) != failure.model_dump(
                 exclude={"failed_at"}
             ):
@@ -337,15 +373,13 @@ class FileCollectionArchive:
             return
         self._write(path, failure.model_dump_json().encode())
 
-    def processing_failures(self, part: CollectionPart) -> tuple[CollectionProcessingFailure, ...]:
+    def processing_failures(self, part: CollectionPart) -> tuple[ProcessingFailure, ...]:
         directory = self.root / str(part.request.scope_id) / str(part.part_id)
         paths = list(directory.glob("processing-failure-*.json"))
         if len(paths) > 100:
             raise DataFailure("unavailable")
         try:
-            failures = tuple(
-                CollectionProcessingFailure.model_validate_json(p.read_bytes()) for p in paths
-            )
+            failures = tuple(FAILURE.validate_json(p.read_bytes()) for p in paths)
             if any(
                 f.scope_id != part.request.scope_id or f.part_id != part.part_id for f in failures
             ):

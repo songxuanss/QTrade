@@ -231,3 +231,14 @@ def test_collection_explicit_company_scope_without_pool_and_empty_scope_rejected
         == 400
     )
     assert len(calls) == n
+
+
+def test_response_failure_bridge_preserves_current_scope_and_legacy_endpoint():
+    client, actor, scope, calls = setup()
+    job, part = uuid4(), uuid4()
+    path = f"/api/v1/workspaces/{scope}/data/collector/jobs/{job}/parts/{part}/"
+    assert client.get(path + "response-failures", headers={"role": "read"}).status_code == 200
+    assert calls[-1][1] == f"/v2/jobs/{job}/parts/{part}/response-failures"
+    assert calls[-1][2]["actor_id"] == actor and calls[-1][2]["scope_id"] == scope
+    assert client.get(path + "processing-failures", headers={"role": "read"}).status_code == 200
+    assert calls[-1][1] == f"/v1/jobs/{job}/parts/{part}/processing-failures"

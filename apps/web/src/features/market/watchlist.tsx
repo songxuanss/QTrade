@@ -54,6 +54,17 @@ const shortDate = (value: string) =>
     dateStyle: "short",
     timeZone: "Asia/Shanghai",
   }).format(new Date(value));
+const percentChange = new Intl.NumberFormat("zh-CN", {
+  style: "percent",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  signDisplay: "always",
+});
+const quoteTime = new Intl.DateTimeFormat("zh-CN", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Asia/Shanghai",
+});
 
 const preferenceEvent = "qtrade-market-watch-change";
 function subscribePreferences(callback: () => void) {
@@ -434,8 +445,10 @@ export function MarketWatch({
             搜索已下载股票
             <input
               type="search"
+              name="market-catalog-query"
+              autoComplete="off"
               aria-label="搜索已下载股票"
-              placeholder="代码或名称"
+              placeholder="如 600519.SH 或 贵州茅台…"
               value={catalogQuery}
               onChange={(event) => setCatalogQuery(event.target.value)}
             />
@@ -516,6 +529,7 @@ export function MarketWatch({
           <label htmlFor="watch-instrument">添加关注标的</label>
           <select
             id="watch-instrument"
+            name="watch-instrument"
             value={selected}
             onChange={(event) => setSelected(event.target.value)}
             disabled={!instruments.length}
@@ -642,6 +656,14 @@ export function MarketWatch({
                       onClick={() => sortBy("instrument_id")}
                     >
                       标的代码
+                      {preferences.sort === "instrument_id" && (
+                        <span
+                          className="market-sort-indicator"
+                          aria-hidden="true"
+                        >
+                          ▲
+                        </span>
+                      )}
                     </button>
                   </th>
                   {preferences.columns.map((column) => (
@@ -653,6 +675,14 @@ export function MarketWatch({
                     >
                       <button type="button" onClick={() => sortBy(column)}>
                         {labels[column]}
+                        {preferences.sort === column && (
+                          <span
+                            className="market-sort-indicator"
+                            aria-hidden="true"
+                          >
+                            ▼
+                          </span>
+                        )}
                       </button>
                     </th>
                   ))}
@@ -695,12 +725,11 @@ export function MarketWatch({
                             : "—"}
                           <small>
                             {quote?.latest
-                              ? new Date(quote.latest.timestamp).toLocaleString(
-                                  "zh-CN",
-                                  { hour: "2-digit", minute: "2-digit" },
+                              ? quoteTime.format(
+                                  new Date(quote.latest.timestamp),
                                 )
                               : loading
-                                ? "读取中"
+                                ? "读取中…"
                                 : "暂无行情"}
                           </small>
                         </td>
@@ -717,7 +746,7 @@ export function MarketWatch({
                         >
                           {change === null
                             ? "—"
-                            : `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`}
+                            : percentChange.format(change / 100)}
                         </td>
                       )}
                       {preferences.columns.includes("volume") && (

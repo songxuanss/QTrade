@@ -1,12 +1,16 @@
 """Read-only exact-UI checkpoint/RAW/quality/standard binding, no supplier calls."""
 
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 review = root / ".tools/verification-local/review"
-value = json.loads((review / "normalization-input-ui.json").read_text())
+namespace = os.environ.get("QTRADE_INPUT_REPORT", "normalization-input-ui")
+assert re.fullmatch(r"[a-z0-9-]+", namespace)
+value = json.loads((review / f"{namespace}.json").read_text())
 assert len(value["runs"]) == 2 and all(r.get("state") == "completed" for r in value["runs"])
 code = """
 import json
@@ -115,7 +119,11 @@ result = subprocess.run(
 if result.returncode:
     raise SystemExit("Normalization input binding failed; private details withheld")
 proof = json.loads(result.stdout)
-p = review / "normalization-input-archive-proof.json"
+p = review / (
+    "normalization-input-archive-proof.json"
+    if namespace == "normalization-input-ui"
+    else f"{namespace}-archive-proof.json"
+)
 p.write_text(json.dumps(proof, indent=2))
 p.chmod(0o600)
 print(

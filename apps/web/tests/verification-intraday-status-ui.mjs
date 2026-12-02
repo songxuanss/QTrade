@@ -7,10 +7,13 @@ import { chromium, expect } from "@playwright/test";
 
 const WEB = process.env.QTRADE_VERIFY_WEB ?? "http://127.0.0.1:13001";
 const API = process.env.QTRADE_VERIFY_API ?? "http://127.0.0.1:18001";
-const COLLECTOR = process.env.QTRADE_VERIFY_COLLECTOR ?? "http://127.0.0.1:18101";
+const COLLECTOR =
+  process.env.QTRADE_VERIFY_COLLECTOR ?? "http://127.0.0.1:18101";
 const identity = JSON.parse(readFileSync("../../.tools/sso-local/state.json"));
 const collectorEnv = readFileSync("../../.env.collector", "utf8");
-const token = collectorEnv.match(/^COLLECTOR_SERVICE_TOKEN=(.+)$/m)?.[1]?.trim();
+const token = collectorEnv
+  .match(/^COLLECTOR_SERVICE_TOKEN=(.+)$/m)?.[1]
+  ?.trim();
 assert(token && token.length >= 32, "collector service token required");
 const browser = await chromium.launch();
 const checks = [];
@@ -28,7 +31,8 @@ async function login(context) {
   await page.getByLabel("密码", { exact: true }).fill(identity.password);
   await page.getByRole("button", { name: "登 录", exact: true }).click();
   await page.waitForURL(
-    (u) => u.pathname.startsWith("/workspace") || u.pathname === "/auth/consent",
+    (u) =>
+      u.pathname.startsWith("/workspace") || u.pathname === "/auth/consent",
     { timeout: 90000 },
   );
   if (page.url().includes("/auth/consent"))
@@ -62,7 +66,9 @@ async function collectorRequest(page, method, path, body) {
 }
 
 try {
-  const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const desktop = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+  });
   const page = await login(desktop);
   const draft = {
     schema_version: 1,
@@ -108,7 +114,9 @@ try {
   checks.push("desktop reload persistence");
   await desktop.close();
 
-  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mobile = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
   const mobilePage = await login(mobile);
   await mobilePage.goto(
     `${WEB}/workspace/data?data_view=sources&monitor_view=schedules`,
@@ -127,10 +135,19 @@ try {
     try {
       const cleanup = await browser.newContext();
       const page = await login(cleanup);
-      const current = await collectorRequest(page, "GET", `/v1/schedules/${scheduleId}`);
-      await collectorRequest(page, "POST", `/v1/schedules/${scheduleId}/disable`, {
-        revision: current.revision,
-      });
+      const current = await collectorRequest(
+        page,
+        "GET",
+        `/v1/schedules/${scheduleId}`,
+      );
+      await collectorRequest(
+        page,
+        "POST",
+        `/v1/schedules/${scheduleId}/disable`,
+        {
+          revision: current.revision,
+        },
+      );
       await cleanup.close();
     } catch {
       // Cleanup failure must not mask the verification outcome.
