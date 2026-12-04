@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { wallClockToUtcIso } from "./datetime";
 import type {
   BacktestDatasetInfo,
   BacktestRunInfo,
@@ -270,8 +271,11 @@ export function BacktestWorkbench({
       strategyId,
       version,
       datasetId,
-      start,
-      end,
+      // Convert the wall-clock input here, in the browser's own zone. The BFF
+      // runs with TZ=UTC, so a bare datetime-local string would be reparsed
+      // there and shift the window (default end exceeded the dataset by 8h).
+      start: wallClockToUtcIso(start),
+      end: wallClockToUtcIso(end),
       initialCash,
       currency,
       costModelVersion: "cost.v1",

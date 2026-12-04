@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from logging import getLogger
 from pydantic import AwareDatetime, BaseModel, Field
 
 from qtrade_api.audit_context import request_context
@@ -109,6 +110,11 @@ def backtesting_router(
             _audit(audit, access, request, "backtest.create", record.run.run_id)
             return _record(record)
         except PortError as error:
+            # The client-facing detail is intentionally generic; keep the
+            # domain rejection reason observable on the server side.
+            getLogger(__name__).warning(
+                "backtest.create_rejected %s: %s", error.code, error
+            )
             raise public_error(error) from None
 
     @router.get("")

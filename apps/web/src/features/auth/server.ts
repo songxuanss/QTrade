@@ -1125,7 +1125,17 @@ export async function createBacktest(input: {
         signal: AbortSignal.timeout(20_000),
       },
     );
-    if (!response.ok)
+    if (!response.ok) {
+      // Keep the API's rejection detail observable; the generic UI message
+      // otherwise hides which validation failed.
+      const detail = await response.text().catch(() => "");
+      console.warn(
+        JSON.stringify({
+          event: "backtest.create_rejected",
+          status: response.status,
+          detail: detail.slice(0, 500),
+        }),
+      );
       return {
         ok: false,
         error:
@@ -1137,6 +1147,7 @@ export async function createBacktest(input: {
                 ? "请检查回测区间、资金和输入参数"
                 : "回测任务创建失败",
       };
+    }
     const result = await response.json();
     return typeof result.run_id === "string"
       ? { ok: true, runId: result.run_id }

@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { wallClockToUtcIso } from "./datetime";
 import { WalkForwardBatchResults } from "./walk-forward-results";
 import type {
   BacktestDatasetInfo,
@@ -190,8 +191,8 @@ export function WalkForwardPlanner({
     const result = await submitWalkForwardPlan({
       datasetId,
       instrumentId,
-      start,
-      end,
+      start: wallClockToUtcIso(start),
+      end: wallClockToUtcIso(end),
       trainWindowSeconds: seconds(trainDays),
       validationWindowSeconds: seconds(validationDays),
       stepSeconds: seconds(stepDays),
@@ -239,8 +240,8 @@ export function WalkForwardPlanner({
       version,
       datasetId,
       instrumentId,
-      start,
-      end,
+      start: wallClockToUtcIso(start),
+      end: wallClockToUtcIso(end),
       trainWindowSeconds: seconds(trainDays),
       validationWindowSeconds: seconds(validationDays),
       stepSeconds: seconds(stepDays),
