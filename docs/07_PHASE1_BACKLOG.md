@@ -13,8 +13,8 @@
 
 | 分类 | 数量 | 说明 |
 | --- | --- | --- |
-| ✅ 已交付 | 58 | 共 77 项；STRAT-06 由 F1 修复解锁、RISK-07 由本轮密钥管理交付 |
-| 🔧 部分交付 | 10 | 每项列出具体缺口与下一步 |
+| ✅ 已交付 | 59 | 共 77 项；STRAT-06 由 F1 修复解锁、RISK-07 由本轮密钥管理交付、OPS-05 由备份演练交付 |
+| 🔧 部分交付 | 9 | 每项列出具体缺口与下一步 |
 | 📋 未实施·有计划 | 8 | 均 P1/P2，附触发条件 |
 | ⛔ 明确不做 | 1 | TRADE-10 真实券商（一期不接实盘） |
 
@@ -145,7 +145,7 @@
 | OPS-02 | ✅ | 迁移账本+新版本 fail-closed（部署日实测）；`test_migrations.py`/`test_release_migration_job.py` | 前向迁移设计；回滚靠备份恢复（见 OPS-05） |
 | OPS-03 | ✅ | 结构化日志+trace id（部署日实测）；本轮新增回测拒绝原因日志 | — |
 | OPS-04 | ✅ | /health /ready + 系统健康页 + `test_observability.py` | — |
-| OPS-05 | 🔧 | collector export/verify/migrate 演练（11-24 三计划恢复；12-02 989 文件复验） | 应用库每日备份+恢复演练未自动化；下一步备份脚本+演练记录 |
+| OPS-05 | ✅ | 备份工具 `scripts/backup-databases.py` + 三库恢复演练（2026-12-07，账本与行数一致） | runbook `docs/operations/BACKUP-RESTORE.md`；每日定时由部署方 cron/systemd 承接 |
 | OPS-06 | ✅ | `.github/workflows/ci.yml` 全链路 | — |
 | OPS-07 | ✅ | 固定回归基线（`docs/testing/FOUNDATION.md`、覆盖台账 1/5/20 年基线记录） | — |
 | OPS-08 | ✅ | 部署/远程 collector/事故/发布 runbook（docs/operations/） | 券商断连 runbook 随 TRADE-10 立项补充 |
@@ -170,7 +170,7 @@
 | 高 | ~~RISK-07 密钥管理 UI~~ | ✅ 已交付 | `389f1f1f`：加密存储/掩码/真实测试/轮换审计，部署态实测通过 |
 | 高 | DATA-04/UI-08 真实行情 feed | 外部依赖 | 提供可用 feed 配置后做心跳/延迟验收 |
 | 中 | ALERT-05 真实通知通道验证 | 外部依赖 | 配置 SMTP/Webhook 后做发送追踪验收 |
-| 中 | OPS-05 应用库备份自动化 | 运维 | 备份脚本+恢复演练记录 |
+| 中 | ~~OPS-05 应用库备份自动化~~ | ✅ 已交付 | `backup-databases.py` + 三库恢复演练 + runbook |
 | 中 | ALERT-04 维护窗口 | 功能补全 | silence window 配置+测试 |
 | 中 | UI-02 命令面板扩展 | 体验 | 策略/订单/告警索引 |
 | 中 | STRAT-10 独立参数扫描 | 功能补全 | 复用 walk-forward grid 契约+资源限制 |
