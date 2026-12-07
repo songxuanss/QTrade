@@ -29,6 +29,7 @@ from qtrade_api.realtime import realtime_router
 from qtrade_api.risk import risk_router
 from qtrade_api.runtime_controls import runtime_control_router
 from qtrade_api.security import ApiSecurity
+from qtrade_api.secrets import secrets_router, secret_service_from_env
 from qtrade_api.session_config import configure_sessions
 from qtrade_api.sessions import session_router
 from qtrade_api.strategies import strategy_router
@@ -361,6 +362,7 @@ app.include_router(
     )
 )
 app.include_router(membership_router(membership_service, security, audit))
+app.include_router(secrets_router(secret_service_from_env(os.environ), security, audit))
 
 app.include_router(
     campaign_router(

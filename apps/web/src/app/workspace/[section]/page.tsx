@@ -41,6 +41,7 @@ import {
 import { EmptyState, PermissionState } from "../../../components/ui/states";
 import { navigation } from "../../../features/workbench/navigation";
 import { CapabilityPanel } from "../../../features/capabilities/panel";
+import { SecretsPanel } from "../../../features/settings/secrets-panel";
 import { DataWorkbench } from "../data-workbench";
 import { MarketWatch } from "../../../features/market/watchlist";
 import { HealthPanel } from "../../../features/workbench/health-panel";
@@ -560,7 +561,10 @@ export default async function WorkspaceSection({
           </p>
         )}
         {authenticated && section === "settings" ? (
-          <CapabilityPanel />
+          <>
+            <CapabilityPanel />
+            <SecretsPanel />
+          </>
         ) : authenticated ? (
           <EmptyState
             headingLevel={2}
