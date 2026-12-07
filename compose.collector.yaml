@@ -30,6 +30,7 @@ services:
       # pip; Docker injects these predefined build args into every RUN step.
       # Empty default keeps normal direct-egress builds unchanged.
       args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
         HTTP_PROXY: ${COLLECTOR_HTTP_PROXY:-}
         HTTPS_PROXY: ${COLLECTOR_HTTP_PROXY:-}
         http_proxy: ${COLLECTOR_HTTP_PROXY:-}
