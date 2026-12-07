@@ -70,7 +70,7 @@
 | ID | 状态 | 证据 | 缺口/处置 |
 | --- | --- | --- | --- |
 | UI-01 | ✅ | 全局 shell 暗色/响应式/错误边界；baseline e2e 7/7 | — |
-| UI-02 | 🔧 | `workbench/command-palette.tsx`（标的+页面搜索，部署态 ⌘K 入口） | 策略/订单/告警搜索未纳入；下一步扩展三类索引与跳转（P1） |
+| UI-02 | 🔧 | `workbench/command-palette.tsx`（标的+页面+策略+告警搜索，部署态实测命中） | 订单搜索需专用 orders 检索端点（避免运行时明细 N+1）；其余三类已交付 |
 | UI-03 | ✅ | Market Watch 自选/排序/列配置（部署态实测，含报价网格化改造） | — |
 | UI-04 | ✅ | K 线周期切换/成交量/MA/EMA/BOLL/缩放（部署态实测） | — |
 | UI-05 | ✅ | `test_indicators.py`；图表 MA20/EMA20/BOLL20 | — |

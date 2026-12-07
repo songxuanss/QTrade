@@ -1,7 +1,41 @@
 "use server";
 
-import { workspaceCommandInstruments } from "../features/auth/server";
+import {
+  workspaceAlerts,
+  workspaceCommandInstruments,
+  workspaceStrategies,
+} from "../features/auth/server";
 
 export async function searchCommandInstruments(query: string) {
   return workspaceCommandInstruments(query);
+}
+
+export type CommandStrategy = { id: string; name: string };
+export type CommandAlert = { id: string; title: string; severity: string };
+
+export async function searchCommandWorkspace(query: string): Promise<{
+  strategies: CommandStrategy[];
+  alerts: CommandAlert[];
+}> {
+  const term = query.trim().toLocaleLowerCase();
+  if (!term) return { strategies: [], alerts: [] };
+  const [strategies, alerts] = await Promise.all([
+    workspaceStrategies(),
+    workspaceAlerts(),
+  ]);
+  const match = (value: string) => value.toLocaleLowerCase().includes(term);
+  return {
+    strategies: strategies.strategies
+      .filter((item) => match(item.name) || match(item.strategy_id))
+      .slice(0, 5)
+      .map((item) => ({ id: item.strategy_id, name: item.name })),
+    alerts: alerts.events
+      .filter((item) => match(item.title) || match(item.event_id))
+      .slice(0, 5)
+      .map((item) => ({
+        id: item.event_id,
+        title: item.title,
+        severity: item.severity,
+      })),
+  };
 }

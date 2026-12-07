@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { searchCommandInstruments } from "../../app/command-actions";
+import {
+  searchCommandInstruments,
+  searchCommandWorkspace,
+} from "../../app/command-actions";
 import type { MarketInstrument } from "../auth/server";
 import type { PublicWorkspace } from "../auth/public";
 import { searchablePages } from "./command-permissions";
@@ -12,7 +15,7 @@ type Result = {
   key: string;
   title: string;
   detail: string;
-  kind: "instrument" | "page";
+  kind: "instrument" | "page" | "strategy" | "alert";
   href: string;
 };
 
@@ -33,6 +36,8 @@ export function CommandPalette({
   const [searchResult, setSearchResult] = useState<{
     query: string;
     instruments: MarketInstrument[];
+    strategies: { id: string; name: string }[];
+    alerts: { id: string; title: string; severity: string }[];
     error: boolean;
   } | null>(null);
   const [active, setActive] = useState(0);
@@ -66,15 +71,24 @@ export function CommandPalette({
     if (!open || !authenticated || term.length < 1) return;
     let current = true;
     const timer = setTimeout(() => {
-      void searchCommandInstruments(term)
-        .then((result) => {
+      void Promise.all([
+        searchCommandInstruments(term),
+        searchCommandWorkspace(term),
+      ])
+        .then(([instruments, workspace]) => {
           if (!current) return;
-          setSearchResult({ query: term, ...result });
+          setSearchResult({ query: term, ...instruments, ...workspace });
           setActive(0);
         })
         .catch(() => {
           if (!current) return;
-          setSearchResult({ query: term, instruments: [], error: true });
+          setSearchResult({
+            query: term,
+            instruments: [],
+            strategies: [],
+            alerts: [],
+            error: true,
+          });
         });
     }, 120);
     return () => {
@@ -87,6 +101,8 @@ export function CommandPalette({
   const resultIsCurrent =
     searchResult?.query.toLocaleLowerCase() === normalized;
   const instruments = resultIsCurrent ? searchResult.instruments : [];
+  const strategies = resultIsCurrent ? searchResult.strategies : [];
+  const alerts = resultIsCurrent ? searchResult.alerts : [];
   const searchError = resultIsCurrent && searchResult.error;
   const loading = open && normalized.length > 0 && !resultIsCurrent;
   const results: Result[] = [
@@ -96,6 +112,20 @@ export function CommandPalette({
       detail: `${item.name} · ${item.market} · ${item.exchange}`,
       kind: "instrument" as const,
       href: `/workspace/market?instrument=${encodeURIComponent(item.instrument_id)}`,
+    })),
+    ...strategies.map((item) => ({
+      key: `strategy:${item.id}`,
+      title: item.name,
+      detail: "策略版本与回测入口",
+      kind: "strategy" as const,
+      href: `/workspace/strategies?strategy_id=${encodeURIComponent(item.id)}`,
+    })),
+    ...alerts.map((item) => ({
+      key: `alert:${item.id}`,
+      title: item.title,
+      detail: `告警 · ${item.severity}`,
+      kind: "alert" as const,
+      href: `/workspace/alerts?event_id=${encodeURIComponent(item.id)}`,
     })),
     ...(role ? searchablePages(role, normalized) : [])
       .slice(0, 5)
@@ -235,7 +265,14 @@ export function CommandPalette({
                   }}
                 >
                   <span className="command-kind">
-                    {result.kind === "instrument" ? "INSTRUMENT" : "工作区"}
+                    {
+                      {
+                        instrument: "INSTRUMENT",
+                        strategy: "策略",
+                        alert: "告警",
+                        page: "工作区",
+                      }[result.kind]
+                    }
                   </span>
                   <span className="command-copy">
                     <strong>{result.title}</strong>
