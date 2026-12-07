@@ -60,6 +60,13 @@ services:
     mem_limit: 512m
     network_mode: host
     ports: !reset []
+    healthcheck:
+      # Host networking + shifted port: probe the actual listener, not 3000.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:13001/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
     environment:
       HOSTNAME: 127.0.0.1
       PORT: "13001"
