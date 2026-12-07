@@ -165,8 +165,14 @@ class IntradayBarSchedulePolicy:
         if not sessions:
             return None
         wall = local_due.time()
-        if not any(start <= wall <= end for start, end in sessions):
-            # Lunch break, pre-open and post-close slots are normal skips.
+        # Post-close tail: the final bar closes at the session close but only
+        # becomes available after the provider lag, so allow one last dispatch
+        # within close+lag; pre-open, lunch and later post-close stay skips.
+        in_session = any(start <= wall <= end for start, end in sessions)
+        last_close_wall = max(end for _, end in sessions)
+        tail_end = (datetime.combine(day, last_close_wall) + timedelta(seconds=lag.lag_seconds)).time()
+        in_tail = last_close_wall <= wall <= tail_end
+        if not in_session and not in_tail:
             return None
         anchor = datetime.combine(day, draft.local_time, zone)
         step = timedelta(minutes=draft.interval_minutes)

@@ -1,6 +1,6 @@
 """Intraday policy: session eligibility, completed-bar lag gate, budget estimate."""
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -64,6 +64,22 @@ def test_holiday_and_out_of_session_slots_skip_without_request():
         datetime(2026, 10, 9, 15, 5, tzinfo=ZONE),  # post-close
     ):
         assert policy.prepare(value, uuid4(), instant, instant) is None
+
+
+def test_post_close_tail_collects_final_bar_only_within_lag():
+    policy = IntradayBarSchedulePolicy(SessionFixture())
+    value = intraday_draft()
+    # 15:01: cutoff(14:59) has no new bar beyond 14:55, so the slot is skipped.
+    early = datetime(2026, 10, 9, 15, 1, tzinfo=ZONE)
+    assert policy.prepare(value, uuid4(), early, early) is None
+    # 15:02 == close+lag: the final 14:55-15:00 bar is now collectible.
+    final = datetime(2026, 10, 9, 15, 2, tzinfo=ZONE)
+    decision = policy.prepare(value, uuid4(), final, final)
+    assert decision is not None
+    assert decision.dispatch.request.end == datetime(2026, 10, 9, 7, 0, tzinfo=UTC)
+    # After the tail the post-close slot is a normal skip again.
+    late = datetime(2026, 10, 9, 15, 2, 30, tzinfo=ZONE)
+    assert policy.prepare(value, uuid4(), late, late) is None
 
 
 def test_completed_bar_end_respects_measured_lag():

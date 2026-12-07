@@ -37,7 +37,10 @@ class IntradayFreshnessSnapshot(DataContract):
     last_completed_bar: AwareDatetime | None
     threshold_seconds: Annotated[int, Field(ge=60, le=86400)]
     lag_seconds: Annotated[int, Field(ge=0, le=3600)]
-    status: Literal["current", "late", "unknown"]
+    # "closed" means the market is closed and the archived bars already cover
+    # the latest session close: it requires an over-threshold age like "late",
+    # but it is a healthy terminal state for the day, not an incident.
+    status: Literal["current", "late", "closed", "unknown"]
     checked_at: AwareDatetime
     basis: Text
 
@@ -84,7 +87,12 @@ class IntradayFreshnessNotice(DataContract):
         if self.kind == "opened":
             if self.opened_at != self.occurred_at or self.snapshot.status != "late":
                 raise ValueError("intraday incident requires a late observation")
-        elif self.opened_at >= self.occurred_at or self.snapshot.status != "current":
+        elif self.opened_at >= self.occurred_at or self.snapshot.status not in {
+            "current",
+            "closed",
+        }:
+            # Recovery also covers the market closing with the day's final bar
+            # archived: the incident is over even though no new bar can arrive.
             raise ValueError("intraday recovery requires later current data")
         return self
 

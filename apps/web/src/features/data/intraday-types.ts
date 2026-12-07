@@ -11,7 +11,7 @@ export type IntradaySnapshot = {
   last_completed_bar: string | null;
   threshold_seconds: number;
   lag_seconds: number;
-  status: "current" | "late" | "unknown";
+  status: "current" | "late" | "closed" | "unknown";
   checked_at: string;
   basis: string;
 };

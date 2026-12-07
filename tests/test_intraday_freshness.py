@@ -196,3 +196,169 @@ def test_snapshot_contract_rejects_inconsistent_status():
             checked_at=checked,
             basis="fixture",
         )
+
+
+# --- Closed-market coverage (F4): no false late alarms after close, on
+# inter-session breaks, on the next morning or on non-trading days. ---
+FULL_DAY_LABELS = [
+    f"{hour:02d}:{minute:02d}:00"
+    for hour, minute in (divmod(value, 60) for value in range(9 * 60 + 35, 11 * 60 + 31, 5))
+] + [
+    f"{hour:02d}:{minute:02d}:00"
+    for hour, minute in (divmod(value, 60) for value in range(13 * 60 + 5, 15 * 60 + 1, 5))
+]
+
+
+def setup_closed(tmp_path, labels, provider=None):
+    def handle(request):
+        if "tcalendar" in request.url.path:
+            return httpx.Response(200, json=[DAY.strftime("%Y%m%d")])
+        return httpx.Response(200, json=[row(label) for label in labels])
+
+    adapter = MaiRuiCollection(
+        "fixture-key",
+        cache=tmp_path / "cache",
+        client=httpx.Client(transport=httpx.MockTransport(handle)),
+    )
+    archive = FileCollectionArchive(tmp_path / "archives")
+    scope, actor = uuid4(), uuid4()
+    parts = []
+
+    def publish(start, end):
+        part = make_part(start, end, scope, actor)
+        archive.publish(part, adapter.fetch(part))
+        parts.append(replace(part, state="completed"))
+
+    repository = SimpleNamespace(coverage=lambda prototype: tuple(parts))
+    store = MemoryStore()
+    clock = [datetime.combine(DAY, time(15, 30), ZONE)]
+    runner = IntradayFreshnessRunner(
+        archive, repository, store, clock=lambda: clock[0], session_provider=provider or adapter
+    )
+
+    def observe():
+        return runner.observe(
+            scope_id=scope,
+            actor_id=actor,
+            source="mairui.history.bars",
+            instrument_id="600519.SH",
+            granularity="5m",
+            mapping_version="mairui.history-bars.v3",
+            day_start=datetime.combine(DAY, time(9, 30), ZONE),
+            day_end=datetime.combine(DAY + timedelta(days=1), time(9, 30), ZONE),
+            lag_seconds=120,
+            basis="fixture intraday freshness",
+        )
+
+    return store, clock, observe, publish
+
+
+def test_post_close_final_bar_is_current_without_notice(tmp_path):
+    store, clock, observe, publish = setup_closed(tmp_path, FULL_DAY_LABELS)
+    publish(time(9, 30), time(15, 0))
+    snapshot, notice = observe()
+    assert snapshot.status == "closed"
+    assert notice is None
+    assert store.episodes == {}
+
+
+def test_inter_session_break_is_current(tmp_path):
+    store, clock, observe, publish = setup_closed(tmp_path, FULL_DAY_LABELS)
+    publish(time(9, 30), time(11, 30))
+    clock[0] = datetime.combine(DAY, time(12, 0), ZONE)
+    snapshot, notice = observe()
+    assert snapshot.status == "closed"
+    assert notice is None
+
+
+def test_next_morning_and_non_trading_day_stay_current(tmp_path):
+    store, clock, observe, publish = setup_closed(tmp_path, FULL_DAY_LABELS)
+    publish(time(9, 30), time(15, 0))
+    # Tuesday is absent from the mocked calendar (non-trading day): walking
+    # back to Monday's close keeps coverage current before the next open.
+    clock[0] = datetime.combine(DAY + timedelta(days=1), time(9, 20), ZONE)
+    snapshot, notice = observe()
+    assert snapshot.status == "closed"
+    assert notice is None
+
+
+def test_missing_final_bar_after_close_is_late(tmp_path):
+    store, clock, observe, publish = setup_closed(tmp_path, FULL_DAY_LABELS)
+    publish(time(9, 30), time(11, 30))
+    clock[0] = datetime.combine(DAY, time(15, 30), ZONE)
+    snapshot, notice = observe()
+    assert snapshot.status == "late"
+    assert notice is not None and notice.kind == "opened"
+    assert store.episodes != {}
+
+
+def test_in_session_threshold_still_applies(tmp_path):
+    store, clock, observe, publish = setup_closed(tmp_path, FULL_DAY_LABELS)
+    publish(time(9, 30), time(10, 0))
+    clock[0] = datetime.combine(DAY, time(10, 20), ZONE)
+    snapshot, notice = observe()
+    assert snapshot.status == "late"
+    assert notice is not None and notice.kind == "opened"
+
+
+def test_calendar_failure_falls_back_to_threshold(tmp_path):
+    class BrokenProvider:
+        def sessions(self, day):
+            raise RuntimeError("calendar metadata unavailable")
+
+    store, clock, observe, publish = setup_closed(
+        tmp_path, FULL_DAY_LABELS, provider=BrokenProvider()
+    )
+    publish(time(9, 30), time(15, 0))
+    # Calendar down at 15:30: the closed-state shortcut is disabled, so the
+    # plain threshold still applies (1800s > 720s => late, with an alert).
+    snapshot, notice = observe()
+    assert snapshot.status == "late"
+    assert notice is not None and notice.kind == "opened"
+
+
+def test_open_episode_recovers_when_market_closes(tmp_path):
+    store, clock, observe, publish = setup_closed(tmp_path, FULL_DAY_LABELS)
+    publish(time(9, 30), time(10, 0))
+    clock[0] = datetime.combine(DAY, time(10, 20), ZONE)
+    snapshot, notice = observe()
+    assert snapshot.status == "late" and notice is not None
+    publish(time(10, 0), time(15, 0))
+    clock[0] = datetime.combine(DAY, time(15, 30), ZONE)
+    snapshot, notice = observe()
+    assert snapshot.status == "closed"
+    assert notice is not None and notice.kind == "recovered"
+    assert store.episodes == {}
+
+
+def test_closed_status_contract():
+    checked = datetime(2026, 11, 23, 15, 30, tzinfo=ZONE)
+    base = dict(
+        schema_version=1,
+        scope_id=uuid4(),
+        last_completed_bar=datetime(2026, 11, 23, 15, 0, tzinfo=ZONE),
+        threshold_seconds=720,
+        lag_seconds=120,
+        checked_at=checked,
+        basis="fixture",
+    )
+    key = dict(
+        scope_id=base["scope_id"],
+        source="mairui.history.bars",
+        instrument_id="600519.SH",
+        granularity="5m",
+        mapping_version="mairui.history-bars.v3",
+    )
+    closed = IntradayFreshnessSnapshot(**base, key=key, status="closed")
+    assert closed.status == "closed"
+    # "closed" is a terminal healthy state for the day, not an incident; it is
+    # only meaningful once the last bar is older than the in-session threshold.
+    with pytest.raises(ValueError):
+        IntradayFreshnessSnapshot(
+            **{
+                **base,
+                "last_completed_bar": checked - timedelta(seconds=10),
+            },
+            key=key,
+            status="closed",
+        )

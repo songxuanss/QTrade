@@ -7,7 +7,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from pathlib import Path
 from time import monotonic
@@ -218,7 +218,7 @@ def create_app() -> FastAPI:
     finalization_reports: dict[tuple[str, str, str], Any] = {}
     intraday_freshness_store = PostgresIntradayFreshness(config["DATA_COLLECTION_DATABASE_URL"])
     intraday_freshness_runner = IntradayFreshnessRunner(
-        archive, repository, intraday_freshness_store
+        archive, repository, intraday_freshness_store, session_provider=intraday_provider
     )
     intraday_freshness_interval = float(
         config.get("COLLECTOR_INTRADAY_FRESHNESS_INTERVAL_SECONDS", "60")
@@ -511,40 +511,49 @@ def create_app() -> FastAPI:
                 if lag is not None:
                     now_local = datetime.now(zone)
                     day = now_local.date()
-                    sessions = await asyncio.to_thread(intraday_provider.sessions, day)
+                    # Calendar metadata (provider permissions or network) must
+                    # not disable freshness itself: fall back to the whole
+                    # local day so the threshold evaluation keeps running.
+                    try:
+                        sessions = await asyncio.to_thread(intraday_provider.sessions, day)
+                    except Exception:
+                        sessions = ()
                     if sessions:
                         day_start = datetime.combine(day, min(s for s, _ in sessions), zone)
                         day_end = datetime.combine(day, max(e for _, e in sessions), zone)
-                        records = await asyncio.to_thread(schedules.intraday_enabled)
-                        for record in records:
-                            draft = record.draft
-                            selection = draft.selection
-                            if not isinstance(selection, MarketScheduleSelection):
-                                continue
-                            if selection.granularity not in ("1m", "5m", "15m", "30m", "1h"):
-                                continue
-                            dataset = next(
-                                (d for d in service.catalog() if d.source == selection.source),
-                                None,
-                            )
-                            if dataset is None:
-                                continue
-                            for instrument in selection.instrument_ids:
-                                await asyncio.to_thread(
-                                    partial(
-                                        intraday_freshness_runner.observe,
-                                        scope_id=draft.scope_id,
-                                        actor_id=draft.actor_id,
-                                        source=selection.source,
-                                        instrument_id=instrument,
-                                        granularity=selection.granularity,
-                                        mapping_version=dataset.mapping_version,
-                                        day_start=day_start,
-                                        day_end=day_end,
-                                        lag_seconds=lag.lag_seconds,
-                                        basis=lag.basis,
-                                    )
+                    else:
+                        day_start = datetime.combine(day, time(0, 0), zone)
+                        day_end = day_start + timedelta(days=1)
+                    records = await asyncio.to_thread(schedules.intraday_enabled)
+                    for record in records:
+                        draft = record.draft
+                        selection = draft.selection
+                        if not isinstance(selection, MarketScheduleSelection):
+                            continue
+                        if selection.granularity not in ("1m", "5m", "15m", "30m", "1h"):
+                            continue
+                        dataset = next(
+                            (d for d in service.catalog() if d.source == selection.source),
+                            None,
+                        )
+                        if dataset is None:
+                            continue
+                        for instrument in selection.instrument_ids:
+                            await asyncio.to_thread(
+                                partial(
+                                    intraday_freshness_runner.observe,
+                                    scope_id=draft.scope_id,
+                                    actor_id=draft.actor_id,
+                                    source=selection.source,
+                                    instrument_id=instrument,
+                                    granularity=selection.granularity,
+                                    mapping_version=dataset.mapping_version,
+                                    day_start=day_start,
+                                    day_end=day_end,
+                                    lag_seconds=lag.lag_seconds,
+                                    basis=lag.basis,
                                 )
+                            )
             except Exception:
                 logger.warning(
                     "intraday_freshness_deferred",

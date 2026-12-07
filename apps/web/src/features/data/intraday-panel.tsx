@@ -10,6 +10,7 @@ import type { FinalizationReport, IntradaySnapshot } from "./intraday-types";
 const statusLabels: Record<IntradaySnapshot["status"], string> = {
   current: "当前",
   late: "滞后告警",
+  closed: "已收盘",
   unknown: "无观察",
 };
 
