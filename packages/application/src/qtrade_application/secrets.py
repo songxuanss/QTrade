@@ -5,10 +5,10 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from qtrade_crypto.tokens import TokenCipher
 from qtrade_domain.authorization import Permission, WorkspaceAccess
 from qtrade_domain.ports import ErrorCode, PortError
 from qtrade_domain.secrets import (
+    SecretCipherPort,
     SecretKind,
     SecretMetadata,
     SecretVaultPort,
@@ -27,7 +27,7 @@ class SecretService:
     def __init__(
         self,
         vault: SecretVaultPort,
-        cipher: TokenCipher,
+        cipher: SecretCipherPort,
         probe: SecretProbe | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):

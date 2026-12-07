@@ -6,6 +6,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from qtrade_domain.ports import ErrorCode, PortError
+from qtrade_domain.session_port import EncryptedTokens
 
 SecretKind = Literal[
     "collector_token", "mairui_licence", "smtp_password", "webhook_secret", "generic"
@@ -53,6 +54,14 @@ def mask_hint(value: str) -> str:
 
 def secret_context(workspace_id: UUID, secret_id: UUID, version: int) -> bytes:
     return f"{workspace_id}:{secret_id}:{version}".encode()
+
+
+class SecretCipherPort(Protocol):
+    """Encryption seam; the crypto adapter's TokenCipher satisfies it."""
+
+    def encrypt(self, plaintext: bytes, *, context: bytes) -> EncryptedTokens: ...
+
+    def decrypt(self, encrypted: EncryptedTokens, *, context: bytes) -> bytes: ...
 
 
 class SecretVaultPort(Protocol):
