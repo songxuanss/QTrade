@@ -21,6 +21,7 @@ from qtrade_api.data_universes import universe_router
 from qtrade_api.instruments import instrument_router
 from qtrade_api.kill_switch import kill_switch_router
 from qtrade_api.logout_bridge import logout_bridge
+from qtrade_api.maintenance import maintenance_router
 from qtrade_api.market_data import market_data_router
 from qtrade_api.market_watch import market_watch_router
 from qtrade_api.memberships import membership_router
@@ -28,8 +29,8 @@ from qtrade_api.portfolio import portfolio_router
 from qtrade_api.realtime import realtime_router
 from qtrade_api.risk import risk_router
 from qtrade_api.runtime_controls import runtime_control_router
+from qtrade_api.secrets import secret_service_from_env, secrets_router
 from qtrade_api.security import ApiSecurity
-from qtrade_api.secrets import secrets_router, secret_service_from_env
 from qtrade_api.session_config import configure_sessions
 from qtrade_api.sessions import session_router
 from qtrade_api.strategies import strategy_router
@@ -47,6 +48,7 @@ from qtrade_application.identity import IdentityService
 from qtrade_application.instruments import InstrumentService
 from qtrade_application.kill_switch import KillSwitchService
 from qtrade_application.logout import LogoutService
+from qtrade_application.maintenance import MaintenanceService
 from qtrade_application.market_data import MarketDataService
 from qtrade_application.market_watch import MarketWatchService
 from qtrade_application.realtime import RealtimeMarketDataService
@@ -88,6 +90,7 @@ from qtrade_postgres.ingestion import PostgresIngestionRepository
 from qtrade_postgres.instruments import PostgresInstrumentStore
 from qtrade_postgres.kill_switch import PostgresKillSwitchStore
 from qtrade_postgres.logout import PostgresLogoutStore
+from qtrade_postgres.maintenance import PostgresMaintenanceStore
 from qtrade_postgres.market_data import TimescaleMarketData
 from qtrade_postgres.memberships import PostgresMembershipStore
 from qtrade_postgres.quality import PostgresQualityIssueStore
@@ -363,6 +366,15 @@ app.include_router(
 )
 app.include_router(membership_router(membership_service, security, audit))
 app.include_router(secrets_router(secret_service_from_env(os.environ), security, audit))
+app.include_router(
+    maintenance_router(
+        MaintenanceService(PostgresMaintenanceStore(os.environ["DATABASE_URL"]))
+        if service is not None
+        else None,
+        security,
+        audit,
+    )
+)
 
 app.include_router(
     campaign_router(

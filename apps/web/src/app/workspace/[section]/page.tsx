@@ -47,6 +47,7 @@ import { MarketWatch } from "../../../features/market/watchlist";
 import { HealthPanel } from "../../../features/workbench/health-panel";
 import { workspaceAlertRules } from "../../../features/alerts/rules-server";
 import { AlertCenter } from "../../../features/alerts/center";
+import { MaintenancePanel } from "../../../features/alerts/maintenance-panel";
 import { StrategyWorkbench } from "../../../features/strategies/workbench";
 import { BacktestWorkbench } from "../../../features/backtesting/workbench";
 import { TradingConsole } from "../../../features/trading/console";
@@ -472,22 +473,25 @@ export default async function WorkspaceSection({
       workspaceAlertRules(),
     ]);
     return (
-      <AlertCenter
-        rules={rules.rules}
-        rulesError={rules.error}
-        rulesResult={query.rules_result}
-        canWriteRules={["admin", "analyst"].includes(
-          identity.workspace?.role ?? "",
-        )}
-        events={alerts.events}
-        selected={alerts.selected}
-        history={alerts.history}
-        error={alerts.error}
-        result={query.result}
-        canHandle={["admin", "analyst", "trader", "risk_manager"].includes(
-          identity.workspace?.role ?? "",
-        )}
-      />
+      <>
+        <AlertCenter
+          rules={rules.rules}
+          rulesError={rules.error}
+          rulesResult={query.rules_result}
+          canWriteRules={["admin", "analyst"].includes(
+            identity.workspace?.role ?? "",
+          )}
+          events={alerts.events}
+          selected={alerts.selected}
+          history={alerts.history}
+          error={alerts.error}
+          result={query.result}
+          canHandle={["admin", "analyst", "trader", "risk_manager"].includes(
+            identity.workspace?.role ?? "",
+          )}
+        />
+        <MaintenancePanel />
+      </>
     );
   }
   if (section === "strategies" && authenticated) {

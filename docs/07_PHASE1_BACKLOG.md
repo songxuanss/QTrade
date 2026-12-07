@@ -13,8 +13,8 @@
 
 | 分类 | 数量 | 说明 |
 | --- | --- | --- |
-| ✅ 已交付 | 59 | 共 77 项；STRAT-06 由 F1 修复解锁、RISK-07 由本轮密钥管理交付、OPS-05 由备份演练交付 |
-| 🔧 部分交付 | 9 | 每项列出具体缺口与下一步 |
+| ✅ 已交付 | 60 | 共 77 项；F1/RISK-07/OPS-05/ALERT-04 由近期交付解锁 |
+| 🔧 部分交付 | 8 | 每项列出具体缺口与下一步 |
 | 📋 未实施·有计划 | 8 | 均 P1/P2，附触发条件 |
 | ⛔ 明确不做 | 1 | TRADE-10 真实券商（一期不接实盘） |
 
@@ -85,7 +85,7 @@
 | ALERT-01 | ✅ | 规则模型 + 创建表单（条件/级别/冷却，部署态） | — |
 | ALERT-02 | 🔧 | 规则引擎+手动评估；数据事件实时告警（freshness 警告/恢复部署态实测） | 市场/风险事件的实时评估依赖 DATA-04 feed 与交易流，证据为测试级 |
 | ALERT-03 | ✅ | 收件箱列表/详情/确认/认领/关闭（部署态认领+确认实测） | — |
-| ALERT-04 | 🔧 | 冷却时间、静默时长、episode 去重（freshness episode 证据） | 维护窗口未做；下一步加 silence window 配置与测试 |
+| ALERT-04 | ✅ | 冷却/静默/episode 去重 + 维护窗口（`add-alert-maintenance-windows`） | 部署态实测：窗口内规则告警被抑制、停用后恢复 open、审计 maintenance.create/disable |
 | ALERT-05 | 🔧 | `adapters/notifications` + `test_notifications.py` | SMTP/Webhook 环境变量当前为空，真实发送未验证；配置后做连通性验收 |
 | ALERT-06 | 📋 | — | Telegram/Slack：按既定裁剪顺序第 1 位延期，站内+Email/Webhook 先行 |
 | ALERT-07 | ✅ | 触发时上下文快照（部署态告警详情 JSON 实测） | — |
@@ -171,7 +171,7 @@
 | 高 | DATA-04/UI-08 真实行情 feed | 外部依赖 | 提供可用 feed 配置后做心跳/延迟验收 |
 | 中 | ALERT-05 真实通知通道验证 | 外部依赖 | 配置 SMTP/Webhook 后做发送追踪验收 |
 | 中 | ~~OPS-05 应用库备份自动化~~ | ✅ 已交付 | `backup-databases.py` + 三库恢复演练 + runbook |
-| 中 | ALERT-04 维护窗口 | 功能补全 | silence window 配置+测试 |
+| 中 | ~~ALERT-04 维护窗口~~ | ✅ 已交付 | `add-alert-maintenance-windows`：窗口内告警静默、停用恢复、审计可查 |
 | 中 | UI-02 命令面板扩展 | 体验 | 策略/订单/告警索引 |
 | 中 | STRAT-10 独立参数扫描 | 功能补全 | 复用 walk-forward grid 契约+资源限制 |
 | 低 | UI-06 工作区保存扩展 / DATA-09 order book / UI-07 标的分析页 / ALERT-06 Telegram/Slack / ALERT-08 告警报表 / DATA-10 导出 API / STRAT-13 混合执行 / OSS-01..03 | 延期 | 各按触发条件立项，不为做而做 |

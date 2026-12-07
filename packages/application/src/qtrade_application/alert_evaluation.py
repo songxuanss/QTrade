@@ -15,6 +15,7 @@ from qtrade_domain.alert_condition import validate_condition
 from qtrade_domain.alert_jobs import AlertEvaluationJob
 from qtrade_domain.alerts import AlertEvaluationPort, AlertSeverity, AlertSource
 from qtrade_domain.authorization import Permission, WorkspaceAccess
+from qtrade_domain.maintenance import MaintenancePort
 from qtrade_domain.notification_delivery import NotificationDeliveryQueuePort
 from qtrade_domain.ports import ErrorCode, Notification, PortError
 
@@ -140,10 +141,12 @@ class AlertEvaluationService:
         *,
         escalation_after_seconds: int = 900,
         notification_queue: NotificationDeliveryQueuePort | None = None,
+        maintenance: MaintenancePort | None = None,
     ):
         self._rules, self._events, self._state = rules, events, state
         self._escalation_after = escalation_after_seconds
         self._notifications = notification_queue
+        self._maintenance = maintenance
 
     def evaluate(
         self,
@@ -181,6 +184,10 @@ class AlertEvaluationService:
     ) -> int:
         if now.tzinfo is None or now.utcoffset() is None or type(silenced) is not bool:
             raise PortError(ErrorCode.INVALID_INPUT, "invalid alert evaluation context")
+        # An enabled maintenance window silences new alerts until its end;
+        # explicit silence still wins when no window covers now.
+        if self._maintenance is not None and self._maintenance.active_until(workspace_id, now):
+            silenced = True
         emitted = 0
         for rule in self._rules.rules_for_evaluation(workspace_id):
             if not rule.enabled or rule.source != source.value:

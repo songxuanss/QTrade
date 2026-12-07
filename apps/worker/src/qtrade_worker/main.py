@@ -22,6 +22,7 @@ from qtrade_composition.startup import validate_startup
 from qtrade_domain.authorization import Permission
 from qtrade_domain.notification_delivery import NotificationAttempt
 from qtrade_domain.ports import ErrorCode, PortError
+from qtrade_postgres.maintenance import PostgresMaintenanceStore
 from qtrade_postgres.alert_evaluation import PostgresAlertEvaluationStore
 from qtrade_postgres.alert_events import PostgresAlertEventStore
 from qtrade_postgres.alert_jobs import PostgresAlertEvaluationQueue
@@ -121,6 +122,7 @@ async def _consume_alert_evaluations() -> None:
         events,
         PostgresAlertEvaluationStore(database_url),
         notification_queue=notification_queue,
+        maintenance=PostgresMaintenanceStore(database_url),
     )
     workspaces = PostgresWorkspaceStore(database_url)
     while True:
