@@ -1064,6 +1064,73 @@ export async function workspaceBacktestReport(runId: string): Promise<{
   }
 }
 
+export async function createBacktestSweep(
+  input: Parameters<typeof createBacktest>[0] & {
+    parameterGrid: Record<string, unknown[]>;
+  },
+): Promise<{ ok: boolean; runs?: number; error?: string }> {
+  const session = await readSession();
+  if (!session) return { ok: false, error: "登录已失效，请重新登录" };
+  try {
+    const authHeaders = { Cookie: `${session.name}=${session.cookie}` };
+    const csrfResponse = await fetch(
+      `${session.config.apiOrigin}/auth/session`,
+      { cache: "no-store", redirect: "error", headers: authHeaders },
+    );
+    if (!csrfResponse.ok) return { ok: false, error: "无法验证当前会话" };
+    const csrf = await csrfResponse.json();
+    const response = await fetch(
+      `${session.config.apiOrigin}/api/v1/workspaces/${session.workspaceId}/backtests/sweep`,
+      {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          ...authHeaders,
+          "X-CSRF-Token": csrf.csrf_token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          strategy_id: input.strategyId,
+          strategy_version: input.version,
+          dataset_id: input.datasetId,
+          start: new Date(input.start).toISOString(),
+          end: new Date(input.end).toISOString(),
+          initial_cash: input.initialCash,
+          currency: input.currency,
+          cost_model_version: input.costModelVersion,
+          parameters: input.parameters,
+          execution_model: input.executionModel,
+          benchmark_id: input.benchmarkId,
+          universe_mode: input.universeMode ?? "dataset",
+          rights_policy: input.rightsPolicy ?? "subscribe",
+          adjustment_factor_mode: input.adjustmentFactorMode ?? "freeze",
+          random_seed: 0,
+          parameter_grid: input.parameterGrid,
+        }),
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
+    if (!response.ok)
+      return {
+        ok: false,
+        error:
+          response.status === 403
+            ? "版本尚未通过静态校验，或当前角色无权回测"
+            : response.status === 400
+              ? "参数网格或回测区间不合法，请检查网格大小与区间"
+              : "参数扫描创建失败",
+      };
+    const result = await response.json();
+    return {
+      ok: true,
+      runs: Array.isArray(result.runs) ? result.runs.length : 0,
+    };
+  } catch {
+    return { ok: false, error: "回测服务暂不可用" };
+  }
+}
+
 export async function createBacktest(input: {
   strategyId: string;
   version: number;

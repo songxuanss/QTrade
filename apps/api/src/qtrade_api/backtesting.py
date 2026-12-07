@@ -2,11 +2,11 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from logging import getLogger
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from logging import getLogger
 from pydantic import AwareDatetime, BaseModel, Field
 
 from qtrade_api.audit_context import request_context
@@ -56,6 +56,7 @@ class BacktestInput(BaseModel):
     currency: str = Field(min_length=3, max_length=3, pattern="^[A-Za-z]{3}$")
     cost_model_version: str = Field(min_length=1, max_length=128)
     parameters: dict[str, object] = Field(default_factory=dict, max_length=128)
+    parameter_grid: dict[str, list[object]] | None = Field(default=None, max_length=8)
     random_seed: int = Field(default=0, ge=0, le=2**63 - 1)
     benchmark_id: str | None = Field(default=None, max_length=128)
     execution_model: dict[str, object] = Field(default_factory=dict, max_length=32)
@@ -115,6 +116,43 @@ def backtesting_router(
             getLogger(__name__).warning(
                 "backtest.create_rejected %s: %s", error.code, error
             )
+            raise public_error(error) from None
+
+    @router.post("/sweep", status_code=202)
+    def create_sweep(
+        body: BacktestInput,
+        request: Request,
+        access: Annotated[
+            WorkspaceAccess, Depends(security.workspace(Permission.BACKTEST_RUN, mutate=True))
+        ],
+    ) -> dict[str, object]:
+        try:
+            records = configured().create_sweep(
+                access,
+                BacktestSubmission(
+                    body.strategy_id,
+                    body.strategy_version,
+                    body.dataset_id,
+                    body.start,
+                    body.end,
+                    body.initial_cash,
+                    body.currency,
+                    body.cost_model_version,
+                    body.parameters,
+                    body.random_seed,
+                    body.benchmark_id,
+                    execution_model=body.execution_model,
+                    universe_mode=body.universe_mode,
+                    rights_policy=body.rights_policy,
+                    adjustment_factor_mode=body.adjustment_factor_mode,
+                    parameter_grid=body.parameter_grid,
+                ),
+            )
+            for record in records:
+                _audit(audit, access, request, "backtest.sweep", record.run.run_id)
+            return {"runs": [_record(record) for record in records]}
+        except PortError as error:
+            getLogger(__name__).warning("backtest.sweep_rejected %s: %s", error.code, error)
             raise public_error(error) from None
 
     @router.get("")

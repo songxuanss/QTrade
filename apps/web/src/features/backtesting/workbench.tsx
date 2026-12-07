@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { wallClockToUtcIso } from "./datetime";
+import { SweepPanel } from "./sweep-panel";
 import type {
   BacktestDatasetInfo,
   BacktestRunInfo,
@@ -961,6 +962,7 @@ export function BacktestWorkbench({
         strategies={strategies}
         canRun={canRun}
       />
+      <SweepPanel datasets={datasets} strategies={strategies} canRun={canRun} />
       <MembershipPanel memberships={memberships} canManage={canRun} />
     </div>
   );

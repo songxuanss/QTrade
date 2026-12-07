@@ -13,8 +13,8 @@
 
 | 分类 | 数量 | 说明 |
 | --- | --- | --- |
-| ✅ 已交付 | 60 | 共 77 项；F1/RISK-07/OPS-05/ALERT-04 由近期交付解锁 |
-| 🔧 部分交付 | 8 | 每项列出具体缺口与下一步 |
+| ✅ 已交付 | 61 | 共 77 项；F1/RISK-07/OPS-05/ALERT-04/STRAT-10 由近期交付解锁 |
+| 🔧 部分交付 | 7 | 每项列出具体缺口与下一步 |
 | 📋 未实施·有计划 | 8 | 均 P1/P2，附触发条件 |
 | ⛔ 明确不做 | 1 | TRADE-10 真实券商（一期不接实盘） |
 
@@ -104,7 +104,7 @@
 | STRAT-07 | ✅ | 成本/滑点/延迟模型配置+报告披露（cost.v1，部署态表单与报告） | — |
 | STRAT-08 | ✅ | 报告指标/权益/回撤/交易明细（部署态报告实测）；`test_backtest_metrics.py` | — |
 | STRAT-09 | ✅ | 多 run 对比（comparison.tsx、/backtests/compare） | — |
-| STRAT-10 | 🔧 | walk-forward 参数网格（parameter_grid + `test_backtest_walk_forward.py`） | 独立参数扫描+资源限制入口未做；下一步复用同一 grid 契约 |
+| STRAT-10 | ✅ | 独立参数扫描（create_sweep + /backtests/sweep + 面板，50 运行上限） | 部署态实测：fast[3,5]×slow[10,20] → 4 运行全部完成；上限/非法/空网格/去重测试 |
 | STRAT-11 | ✅ | Walk-forward 切分/逐窗执行（UI+测试） | — |
 | STRAT-12 | ✅ | 报告 CSV/HTML/打印 PDF（部署态按钮）；`qtrade_application/backtest_export.py` + 测试 | — |
 | STRAT-13 | 📋 | 设计要点记录（executor 任务协议、local-only placement） | P2：实施前另立 OpenSpec change；触发：回测常态化或云资源受限 |

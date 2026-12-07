@@ -4,6 +4,7 @@ import {
   cancelBacktest as cancelBacktestRequest,
   createBacktestWalkForwardPlan,
   createBacktest as createBacktestRequest,
+  createBacktestSweep as createBacktestSweepRequest,
   createMembership as createMembershipRequest,
   downloadBacktestExport as downloadBacktestExportRequest,
   readBacktestWalkForward as readBacktestWalkForwardRequest,
@@ -14,6 +15,12 @@ export async function submitBacktest(
   input: Parameters<typeof createBacktestRequest>[0],
 ) {
   return createBacktestRequest(input);
+}
+
+export async function submitSweep(
+  input: Parameters<typeof createBacktestSweepRequest>[0],
+) {
+  return createBacktestSweepRequest(input);
 }
 
 export async function cancelBacktest(runId: string) {

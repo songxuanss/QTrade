@@ -1,7 +1,7 @@
 """Freeze research inputs before queueing a Backtest Run."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -934,6 +934,49 @@ class BacktestService:
         )
         self._walk_forwards.create(batch)
         return self.walk_forward(access, batch.walk_forward_id)
+
+    def create_sweep(
+        self, access: WorkspaceAccess, request: BacktestSubmission, *, max_runs: int = 50
+    ) -> tuple[BacktestRunRecord, ...]:
+        """Standalone parameter sweep: expand the frozen grid into individual
+        runs under a hard resource cap. Every combination is schema-validated
+        before any run is queued, so an invalid candidate cannot leave a
+        partially submitted sweep."""
+        access.require(Permission.BACKTEST_RUN)
+        if not request.parameter_grid:
+            raise PortError(ErrorCode.INVALID_INPUT, "parameter sweep requires a grid")
+        combinations = self._sweep_combinations(access, request, max_runs)
+        return tuple(
+            self.create(access, replace(request, parameters=parameters, parameter_grid=None))
+            for parameters in combinations
+        )
+
+    def _sweep_combinations(
+        self, access: WorkspaceAccess, request: BacktestSubmission, max_runs: int
+    ) -> tuple[dict[str, object], ...]:
+        grid = request.parameter_grid or {}
+        if len(grid) > 8 or any(
+            not isinstance(name, str) or not isinstance(values, list) or not 1 <= len(values) <= 50
+            for name, values in grid.items()
+        ):
+            raise PortError(ErrorCode.INVALID_INPUT, "invalid parameter sweep grid")
+        names = sorted(grid)
+        combinations: list[dict[str, object]] = []
+        seen: set[str] = set()
+        for values in product(*(grid[name] for name in names)):
+            candidate = {**request.parameters, **dict(zip(names, values, strict=True))}
+            resolved = self._strategies.validate_parameters(
+                access, request.strategy_id, request.strategy_version, candidate
+            )
+            canonical = json.dumps(resolved, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            if canonical not in seen:
+                seen.add(canonical)
+                combinations.append(resolved)
+            if len(combinations) > max_runs:
+                raise PortError(ErrorCode.INVALID_INPUT, "parameter sweep exceeds the run limit")
+        if not combinations:
+            raise PortError(ErrorCode.INVALID_INPUT, "parameter sweep grid is empty")
+        return tuple(combinations)
 
     def walk_forward(
         self, access: WorkspaceAccess, walk_forward_id: UUID
