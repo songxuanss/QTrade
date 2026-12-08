@@ -3,7 +3,9 @@
 import {
   workspaceAlerts,
   workspaceCommandInstruments,
+  workspaceOrders,
   workspaceStrategies,
+  type CommandOrder,
 } from "../features/auth/server";
 
 export async function searchCommandInstruments(query: string) {
@@ -16,12 +18,14 @@ export type CommandAlert = { id: string; title: string; severity: string };
 export async function searchCommandWorkspace(query: string): Promise<{
   strategies: CommandStrategy[];
   alerts: CommandAlert[];
+  orders: CommandOrder[];
 }> {
   const term = query.trim().toLocaleLowerCase();
-  if (!term) return { strategies: [], alerts: [] };
-  const [strategies, alerts] = await Promise.all([
+  if (!term) return { strategies: [], alerts: [], orders: [] };
+  const [strategies, alerts, orders] = await Promise.all([
     workspaceStrategies(),
     workspaceAlerts(),
+    workspaceOrders(query.trim()),
   ]);
   const match = (value: string) => value.toLocaleLowerCase().includes(term);
   return {
@@ -37,5 +41,6 @@ export async function searchCommandWorkspace(query: string): Promise<{
         title: item.title,
         severity: item.severity,
       })),
+    orders: orders.slice(0, 5),
   };
 }

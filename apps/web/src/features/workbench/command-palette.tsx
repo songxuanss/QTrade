@@ -15,7 +15,7 @@ type Result = {
   key: string;
   title: string;
   detail: string;
-  kind: "instrument" | "page" | "strategy" | "alert";
+  kind: "instrument" | "page" | "strategy" | "alert" | "order";
   href: string;
 };
 
@@ -38,6 +38,11 @@ export function CommandPalette({
     instruments: MarketInstrument[];
     strategies: { id: string; name: string }[];
     alerts: { id: string; title: string; severity: string }[];
+    orders: {
+      intent_id: string;
+      instrument_id: string | null;
+      status: string | null;
+    }[];
     error: boolean;
   } | null>(null);
   const [active, setActive] = useState(0);
@@ -87,6 +92,7 @@ export function CommandPalette({
             instruments: [],
             strategies: [],
             alerts: [],
+            orders: [],
             error: true,
           });
         });
@@ -103,6 +109,7 @@ export function CommandPalette({
   const instruments = resultIsCurrent ? searchResult.instruments : [];
   const strategies = resultIsCurrent ? searchResult.strategies : [];
   const alerts = resultIsCurrent ? searchResult.alerts : [];
+  const orders = resultIsCurrent ? searchResult.orders : [];
   const searchError = resultIsCurrent && searchResult.error;
   const loading = open && normalized.length > 0 && !resultIsCurrent;
   const results: Result[] = [
@@ -119,6 +126,13 @@ export function CommandPalette({
       detail: "策略版本与回测入口",
       kind: "strategy" as const,
       href: `/workspace/strategies?strategy_id=${encodeURIComponent(item.id)}`,
+    })),
+    ...orders.map((item) => ({
+      key: `order:${item.intent_id}`,
+      title: `${item.instrument_id ?? "订单"} · ${item.status ?? "状态未知"}`,
+      detail: "交易执行 · 订单与运行时",
+      kind: "order" as const,
+      href: "/workspace/trading",
     })),
     ...alerts.map((item) => ({
       key: `alert:${item.id}`,
@@ -270,6 +284,7 @@ export function CommandPalette({
                         instrument: "INSTRUMENT",
                         strategy: "策略",
                         alert: "告警",
+                        order: "订单",
                         page: "工作区",
                       }[result.kind]
                     }

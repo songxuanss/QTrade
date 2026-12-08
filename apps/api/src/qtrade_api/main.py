@@ -22,6 +22,7 @@ from qtrade_api.instruments import instrument_router
 from qtrade_api.kill_switch import kill_switch_router
 from qtrade_api.logout_bridge import logout_bridge
 from qtrade_api.maintenance import maintenance_router
+from qtrade_api.orders import order_search_router
 from qtrade_api.market_data import market_data_router
 from qtrade_api.market_watch import market_watch_router
 from qtrade_api.memberships import membership_router
@@ -366,6 +367,7 @@ app.include_router(
 )
 app.include_router(membership_router(membership_service, security, audit))
 app.include_router(secrets_router(secret_service_from_env(os.environ), security, audit))
+app.include_router(order_search_router(security, os.environ["DATABASE_URL"]))
 app.include_router(
     maintenance_router(
         MaintenanceService(PostgresMaintenanceStore(os.environ["DATABASE_URL"]))

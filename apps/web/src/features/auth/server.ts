@@ -50,6 +50,33 @@ export type WorkspaceRuntime = {
   order_control_available?: boolean;
 };
 
+export type CommandOrder = {
+  intent_id: string;
+  instrument_id: string | null;
+  status: string | null;
+};
+
+export async function workspaceOrders(query: string): Promise<CommandOrder[]> {
+  const session = await readSession();
+  if (!session) return [];
+  try {
+    const response = await fetch(
+      `${session.config.apiOrigin}/api/v1/workspaces/${session.workspaceId}/orders?query=${encodeURIComponent(query)}&limit=5`,
+      {
+        cache: "no-store",
+        redirect: "error",
+        headers: { Cookie: `${session.name}=${session.cookie}` },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!response.ok) return [];
+    const data = await response.json();
+    return Array.isArray(data?.orders) ? data.orders : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function workspaceRuntimes(): Promise<{
   runtimes: WorkspaceRuntime[];
   error: boolean;
