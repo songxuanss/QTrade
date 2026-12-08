@@ -19,6 +19,8 @@ from qtrade_application.backtest_export import (
     walk_forward_html,
 )
 from qtrade_application.strategies import StrategyService
+from qtrade_contracts import StrategyVersion
+from qtrade_contracts.models import MarketDataset
 from qtrade_contracts import (
     ArtifactManifest,
     BacktestComparison,
@@ -51,6 +53,7 @@ from qtrade_domain.backtest_experiments import (
     summarize_walk_forward,
 )
 from qtrade_domain.backtesting import BacktestRunEvent, BacktestRunPort, BacktestRunRecord
+from qtrade_data_contracts.research import AdjustmentFactor, CorporateAction
 from qtrade_domain.corporate_actions import validate_adjustment_factors
 from qtrade_domain.datasets import DatasetRepositoryPort
 from qtrade_domain.ports import (
@@ -350,7 +353,12 @@ class BacktestService:
             disclosure=disclosure("membership", coverage),
         )
 
-    def create(self, access: WorkspaceAccess, request: BacktestSubmission) -> BacktestRunRecord:
+    def _shared_run_context(
+        self, access: WorkspaceAccess, request: BacktestSubmission
+    ) -> tuple[StrategyVersion, MarketDataset, BacktestUniverse, tuple[CorporateAction, ...], tuple[AdjustmentFactor, ...]]:
+        """Shared per-sweep run context: version/lifecycle, dataset, universe,
+        corporate actions and adjustment factors. Computed once per strategy
+        version + dataset + range instead of once per parameter combination."""
         access.require(Permission.BACKTEST_RUN)
         versions = self._strategies.versions(access, request.strategy_id)
         strategy_version = next(
@@ -412,6 +420,19 @@ class BacktestService:
                     ErrorCode.UNSUPPORTED,
                     "vendor-adjusted replay needs factors for: " + ", ".join(missing_factors[:8]),
                 )
+        return strategy_version, dataset, universe, actions, factors
+
+    def create(self, access: WorkspaceAccess, request: BacktestSubmission) -> BacktestRunRecord:
+        shared = self._shared_run_context(access, request)
+        return self._create_from_shared(access, request, shared)
+
+    def _create_from_shared(
+        self,
+        access: WorkspaceAccess,
+        request: BacktestSubmission,
+        shared: tuple[StrategyVersion, MarketDataset, BacktestUniverse, tuple[CorporateAction, ...], tuple[AdjustmentFactor, ...]],
+    ) -> BacktestRunRecord:
+        strategy_version, dataset, universe, actions, factors = shared
         resolved_parameters = self._strategies.validate_parameters(
             access, request.strategy_id, request.strategy_version, request.parameters
         )
@@ -946,8 +967,11 @@ class BacktestService:
         if not request.parameter_grid:
             raise PortError(ErrorCode.INVALID_INPUT, "parameter sweep requires a grid")
         combinations = self._sweep_combinations(access, request, max_runs)
+        shared = self._shared_run_context(access, request)
         return tuple(
-            self.create(access, replace(request, parameters=parameters, parameter_grid=None))
+            self._create_from_shared(
+                access, replace(request, parameters=parameters, parameter_grid=None), shared
+            )
             for parameters in combinations
         )
 

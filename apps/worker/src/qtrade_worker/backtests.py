@@ -125,114 +125,143 @@ async def consume_backtests() -> None:
     runs = PostgresBacktestRunStore(database_url)
     runner_socket = os.environ.get("QTRADE_STRATEGY_RUNNER_SOCKET", "/run/qtrade/runner.sock")
     programs: dict[tuple[str, int], IsolatedBatchStrategyProgram] = {}
-    engine = MockEngineAdapter(
-        market,
-        objects,
-        {},
-        _program_resolver(strategy_store, objects, runner_socket, programs),
-        signal_chunk_bars=SIGNAL_CHUNK,
-    )
     worker_id = uuid4()
     logger.info("backtest worker started id=%s lease=%ss", worker_id, LEASE_SECONDS)
+    CONCURRENCY = max(1, int(os.environ.get("QTRADE_BACKTEST_CONCURRENCY", "2")))
+
+
+    async def _execute_record(
+        record: BacktestRunRecord,
+        engine: MockEngineAdapter,
+        worker_id: UUID,
+        runs: PostgresBacktestRunStore,
+        manifests: ManifestService,
+    ) -> None:
+        """Execute one durable run with its own lease, heartbeat and cancellation
+        watcher; engine instances are never shared across concurrent runs."""
+        run_id = record.run.run_id
+        lease_lost = asyncio.Event()
+        cancelled = asyncio.Event()
+        heartbeat = asyncio.create_task(_heartbeat(runs, record, worker_id, lease_lost))
+        watcher = asyncio.create_task(_watch_cancellation(runs, record, cancelled))
+        engine.interrupt = cancelled.is_set
+        try:
+            manifest = await asyncio.to_thread(manifests.get, record.run.workspace_id, run_id)
+            job = await asyncio.to_thread(engine.submit, record.run, manifest)
+            heartbeat.cancel()
+            watcher.cancel()
+            try:
+                await heartbeat
+            except asyncio.CancelledError:
+                pass
+            try:
+                await watcher
+            except asyncio.CancelledError:
+                pass
+            if cancelled.is_set():
+                logger.info("backtest cancelled during execution: %s", run_id)
+                return
+            if lease_lost.is_set():
+                logger.warning("backtest lease lost during execution: %s", run_id)
+                return
+            renewed = await asyncio.to_thread(
+                runs.renew,
+                record.run.workspace_id,
+                run_id,
+                worker_id,
+                datetime.now(UTC),
+                LEASE_SECONDS,
+            )
+            if not renewed:
+                logger.warning("backtest lease no longer owned; skipping publish: %s", run_id)
+                return
+            latest = await asyncio.to_thread(runs.get, record.run.workspace_id, run_id)
+            if latest.run.status == "cancelled":
+                return
+            if job.status != "completed" or job.result is None:
+                raise PortError(
+                    job.error_code or ErrorCode.UNAVAILABLE,
+                    "backtest engine did not publish a result",
+                )
+            revision = latest.revision + 1
+            updated = BacktestRunRecord(
+                _completed(latest, job.result.key, revision),
+                latest.engine_job_id,
+                revision,
+            )
+            await asyncio.to_thread(
+                runs.update,
+                latest.revision,
+                updated,
+                BacktestRunEvent(
+                    uuid4(),
+                    updated.run.workspace_id,
+                    run_id,
+                    "completed",
+                    100,
+                    datetime.now(UTC),
+                    revision=revision,
+                ),
+            )
+        except ExecutionCancelled:
+            logger.info("backtest cancelled cooperatively: %s", run_id)
+        except PortError as error:
+            logger.warning(
+                "backtest run failed: %s code=%s detail=%s",
+                run_id,
+                error.code.value,
+                str(error),
+            )
+            await _fail(runs, record, error.code.value)
+        except Exception:
+            logger.exception("backtest worker execution failed: %s", run_id)
+            await _fail(runs, record, "engine_error")
+        finally:
+            engine.interrupt = None
+            heartbeat.cancel()
+            watcher.cancel()
+            for task in (heartbeat, watcher):
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
+
     while True:
         now = datetime.now(UTC)
         try:
             requeued, expired = await asyncio.to_thread(runs.requeue_expired, now, MAX_ATTEMPTS)
             if requeued or expired:
                 logger.info("backtest leases expired: requeued=%s failed=%s", requeued, expired)
-            record = await asyncio.to_thread(
-                runs.claim, worker_id, now, LEASE_SECONDS, MAX_ATTEMPTS
-            )
-            if record is None:
+            batch = []
+            for _ in range(CONCURRENCY):
+                record = await asyncio.to_thread(
+                    runs.claim, worker_id, now, LEASE_SECONDS, MAX_ATTEMPTS
+                )
+                if record is None:
+                    break
+                batch.append(record)
+            if not batch:
                 await asyncio.sleep(POLL_SECONDS)
                 continue
-            run_id = record.run.run_id
-            lease_lost = asyncio.Event()
-            cancelled = asyncio.Event()
-            heartbeat = asyncio.create_task(_heartbeat(runs, record, worker_id, lease_lost))
-            watcher = asyncio.create_task(_watch_cancellation(runs, record, cancelled))
-            engine.interrupt = cancelled.is_set
-            try:
-                manifest = await asyncio.to_thread(manifests.get, record.run.workspace_id, run_id)
-                job = await asyncio.to_thread(engine.submit, record.run, manifest)
-                heartbeat.cancel()
-                watcher.cancel()
-                try:
-                    await heartbeat
-                except asyncio.CancelledError:
-                    pass
-                try:
-                    await watcher
-                except asyncio.CancelledError:
-                    pass
-                if cancelled.is_set():
-                    logger.info("backtest cancelled during execution: %s", run_id)
-                    continue
-                if lease_lost.is_set():
-                    logger.warning("backtest lease lost during execution: %s", run_id)
-                    continue
-                renewed = await asyncio.to_thread(
-                    runs.renew,
-                    record.run.workspace_id,
-                    run_id,
-                    worker_id,
-                    datetime.now(UTC),
-                    LEASE_SECONDS,
-                )
-                if not renewed:
-                    logger.warning("backtest lease no longer owned; skipping publish: %s", run_id)
-                    continue
-                latest = await asyncio.to_thread(runs.get, record.run.workspace_id, run_id)
-                if latest.run.status == "cancelled":
-                    continue
-                if job.status != "completed" or job.result is None:
-                    raise PortError(
-                        job.error_code or ErrorCode.UNAVAILABLE,
-                        "backtest engine did not publish a result",
+            await asyncio.gather(
+                *(
+                    _execute_record(
+                        record,
+                        MockEngineAdapter(
+                            market,
+                            objects,
+                            {},
+                            _program_resolver(strategy_store, objects, runner_socket, programs),
+                            signal_chunk_bars=SIGNAL_CHUNK,
+                        ),
+                        worker_id,
+                        runs,
+                        manifests,
                     )
-                revision = latest.revision + 1
-                updated = BacktestRunRecord(
-                    _completed(latest, job.result.key, revision),
-                    latest.engine_job_id,
-                    revision,
+                    for record in batch
                 )
-                await asyncio.to_thread(
-                    runs.update,
-                    latest.revision,
-                    updated,
-                    BacktestRunEvent(
-                        uuid4(),
-                        updated.run.workspace_id,
-                        run_id,
-                        "completed",
-                        100,
-                        datetime.now(UTC),
-                        revision=revision,
-                    ),
-                )
-            except ExecutionCancelled:
-                logger.info("backtest cancelled cooperatively: %s", run_id)
-                continue
-            except PortError as error:
-                logger.warning(
-                    "backtest run failed: %s code=%s detail=%s",
-                    run_id,
-                    error.code.value,
-                    str(error),
-                )
-                await _fail(runs, record, error.code.value)
-            except Exception:
-                logger.exception("backtest worker execution failed: %s", run_id)
-                await _fail(runs, record, "engine_error")
-            finally:
-                engine.interrupt = None
-                heartbeat.cancel()
-                watcher.cancel()
-                for task in (heartbeat, watcher):
-                    try:
-                        await task
-                    except asyncio.CancelledError:
-                        pass
+            )
         except PortError:
             logger.exception("backtest queue cycle failed")
             await asyncio.sleep(1)
