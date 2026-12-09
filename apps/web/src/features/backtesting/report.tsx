@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatDateTimeCST, formatNumber, formatPercent } from "./format";
 import { ExportButtons } from "./export-buttons";
 import type {
   BacktestManifestInfo,
@@ -19,12 +20,12 @@ function cash(value: string, currency: string) {
 
 function percent(value: string | null | undefined) {
   if (value == null || !Number.isFinite(Number(value))) return "—";
-  return `${(Number(value) * 100).toFixed(2)}%`;
+  return formatPercent(Number(value));
 }
 
 function ratio(value: string | null | undefined) {
   if (value == null || !Number.isFinite(Number(value))) return "—";
-  return Number(value).toFixed(2);
+  return formatNumber(Number(value));
 }
 
 function EquityChart({
@@ -100,10 +101,10 @@ function EquityChart({
         <path d={benchmarkPath} className="backtest-benchmark-line" />
       )}
       <text x="20" y="276" className="backtest-chart-label">
-        {new Date(points[0].timestamp).toLocaleString("zh-CN")}
+        {formatDateTimeCST(points[0].timestamp)}
       </text>
       <text x="980" y="276" textAnchor="end" className="backtest-chart-label">
-        {new Date(points.at(-1)!.timestamp).toLocaleString("zh-CN")}
+        {formatDateTimeCST(points.at(-1)!.timestamp)}
       </text>
       <text x="20" y="24" className="backtest-chart-label">
         {cash(String(max), report.currency)}
@@ -347,12 +348,23 @@ export function BacktestReport({
         </div>
       </header>
       <section className="backtest-metric-grid" aria-label="绩效摘要">
-        {cards.map((card) => (
-          <article className="panel backtest-metric-card" key={card.label}>
+        {cards.slice(0, 2).map((card) => (
+          <article
+            className="panel backtest-metric-card backtest-metric-primary"
+            key={card.label}
+          >
             <span>{card.label}</span>
             <strong className={`metric-${card.tone}`}>{card.value}</strong>
           </article>
         ))}
+        <div className="backtest-metric-secondary" aria-label="次要指标">
+          {cards.slice(2).map((card) => (
+            <article className="backtest-metric-row" key={card.label}>
+              <span>{card.label}</span>
+              <strong className={`metric-${card.tone}`}>{card.value}</strong>
+            </article>
+          ))}
+        </div>
       </section>
       <details className="panel backtest-metric-help">
         <summary>查看指标口径</summary>
@@ -482,9 +494,7 @@ export function BacktestReport({
                   .reverse()
                   .map((order, index) => (
                     <tr key={`${order.submitted_at}-${index}`}>
-                      <td>
-                        {new Date(order.submitted_at).toLocaleString("zh-CN")}
-                      </td>
+                      <td>{formatDateTimeCST(order.submitted_at)}</td>
                       <td>{order.instrument_id}</td>
                       <td>{order.side === "buy" ? "买入" : "卖出"}</td>
                       <td>{order.quantity}</td>
@@ -681,9 +691,7 @@ export function BacktestReport({
                     .reverse()
                     .map((fill, index) => (
                       <tr key={`${fill.filled_at}-${index}`}>
-                        <td>
-                          {new Date(fill.filled_at).toLocaleString("zh-CN")}
-                        </td>
+                        <td>{formatDateTimeCST(fill.filled_at)}</td>
                         <td>{fill.instrument_id}</td>
                         <td
                           className={
@@ -719,8 +727,7 @@ export function BacktestReport({
             <div>
               <dt>时间范围</dt>
               <dd>
-                {new Date(run.start).toLocaleString("zh-CN")} —{" "}
-                {new Date(run.end).toLocaleString("zh-CN")}
+                {formatDateTimeCST(run.start)} — {formatDateTimeCST(run.end)}
               </dd>
             </div>
             <div>

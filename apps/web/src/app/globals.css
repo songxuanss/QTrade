@@ -3378,9 +3378,44 @@ main {
 
 .backtest-metric-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 2fr);
   gap: 0.8rem;
   margin-bottom: 1rem;
+}
+
+/* One bold anchor: the two headline metrics carry the visual weight; the
+   rest stay quiet in a compact column. */
+.backtest-metric-primary strong {
+  font-size: 1.9rem;
+  letter-spacing: -0.01em;
+}
+
+.backtest-metric-secondary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem 1.2rem;
+  align-content: center;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.backtest-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.backtest-metric-row span {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.backtest-metric-row strong {
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .backtest-metric-help {

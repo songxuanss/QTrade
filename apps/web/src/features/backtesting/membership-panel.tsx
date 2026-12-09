@@ -81,7 +81,7 @@ export function MembershipPanel({
             <input
               value={instrumentId}
               onChange={(event) => setInstrumentId(event.target.value)}
-              placeholder="600519.SH"
+              placeholder="例如 600519.SH…"
               required
             />
           </label>
@@ -108,7 +108,7 @@ export function MembershipPanel({
             <input
               value={evidence}
               onChange={(event) => setEvidence(event.target.value)}
-              placeholder="例如：研究口径定义的样本区间"
+              placeholder="例如：研究口径定义的样本区间…"
               required
             />
           </label>
@@ -130,7 +130,9 @@ export function MembershipPanel({
         </p>
       )}
       {memberships.length === 0 ? (
-        <p className="backtest-empty">还没有成员区间。</p>
+        <p className="backtest-empty">
+          还没有成员区间。先在上方选择股票池或输入标的，再保存区间即可参与校验。
+        </p>
       ) : (
         <div className="table-scroll">
           <table className="data-table">

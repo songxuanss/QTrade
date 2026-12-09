@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTimeCST } from "./format";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -443,7 +444,7 @@ export function BacktestWorkbench({
                   aria-label="筛选回测数据集"
                   value={datasetQuery}
                   onChange={(event) => setDatasetQuery(event.target.value)}
-                  placeholder="按数据集 ID、标的代码、周期或“多标的”筛选"
+                  placeholder="按数据集 ID、标的代码、周期或“多标的”筛选…"
                 />
               </label>
               <label>
@@ -915,7 +916,7 @@ export function BacktestWorkbench({
                       </span>
                     </div>
                     <time dateTime={run.created_at}>
-                      {new Date(run.created_at).toLocaleString("zh-CN")}
+                      {formatDateTimeCST(run.created_at)}
                     </time>
                   </div>
                   <p>

@@ -65,7 +65,7 @@ export function FactorFieldPicker({
           <input
             type="search"
             aria-label="搜索因子"
-            placeholder="名称、代码或定义"
+            placeholder="例如名称、代码或定义…"
             value={search}
             onChange={(e) => {
               // View filters do not alter the frozen collection selection/preview.

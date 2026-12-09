@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatPercent } from "./format";
 import type { BacktestComparisonInfo } from "../auth/server";
 
 function curvePath(values: string[]) {
@@ -22,10 +23,7 @@ const metrics: [
   string,
   (run: BacktestComparisonInfo["runs"][number]) => string,
 ][] = [
-  [
-    "总收益",
-    (run) => `${(Number(run.result.summary.total_return) * 100).toFixed(2)}%`,
-  ],
+  ["总收益", (run) => formatPercent(Number(run.result.summary.total_return))],
   ["年化收益", (run) => displayPercent(run.result.metrics?.annualized_return)],
   ["最大回撤", (run) => displayPercent(run.result.metrics?.max_drawdown)],
   ["Sharpe", (run) => displayNumber(run.result.metrics?.sharpe_ratio)],
@@ -37,7 +35,7 @@ const metrics: [
 ];
 
 function displayPercent(value: string | null | undefined) {
-  return value == null ? "不可计算" : `${(Number(value) * 100).toFixed(2)}%`;
+  return value == null ? "不可计算" : formatPercent(Number(value));
 }
 
 function displayNumber(value: string | null | undefined) {

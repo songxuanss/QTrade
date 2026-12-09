@@ -140,7 +140,7 @@ export function InstrumentDrawer({
               ref={searchRef}
               type="search"
               aria-label="搜索标的清单"
-              placeholder="代码或名称"
+              placeholder="例如代码或名称…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />

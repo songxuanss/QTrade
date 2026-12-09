@@ -46,7 +46,7 @@ export function HistoryDownloadForm({
           <input
             name="instrument_id"
             aria-label="历史行情股票代码"
-            placeholder="例如 600519.SH"
+            placeholder="例如 600519.SH…"
             pattern="(?:CN\.)?\d{6}(?:\.(?:SH|SZ|BJ))?"
             required
           />

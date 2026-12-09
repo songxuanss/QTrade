@@ -321,7 +321,7 @@ export function CollectorCreateForm({
                 value={instruments}
                 onChange={(event) => onInstrumentsChange(event.target.value)}
                 aria-label="独立采集标的"
-                placeholder="601288.SH, 600519.SH；指数使用 index:000001.SH"
+                placeholder="例如 601288.SH, 600519.SH；指数使用 index:000001.SH…"
                 maxLength={20000}
                 data-scope-field="instruments"
               />

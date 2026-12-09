@@ -422,7 +422,7 @@ export function WalkForwardPlanner({
               rows={2}
               value={gridText}
               onChange={(event) => setGridText(event.target.value)}
-              placeholder={'{"fast":[5,10],"slow":[20,30]}'}
+              placeholder={'例如 {"fast":[5,10],"slow":[20,30]}…'}
             />
           </label>
           <div className="backtest-date-grid">
