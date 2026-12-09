@@ -37,6 +37,11 @@ services:
       QTRADE_SESSION_KEYS_JSON: ${QTRADE_SESSION_KEYS_JSON:-}
       QTRADE_INSECURE_LOCAL_COOKIES: "true"
       DATABASE_URL: postgresql://qtrade:qtrade-local-only@127.0.0.1:15438/qtrade
+      # Host-networked api cannot resolve the compose-internal `postgres` alias that
+      # compose.yaml defaults DATA_COLLECTION_DATABASE_URL to; wire the universes
+      # repository to the reachable loopback app DB (schema qtrade_data is migrated
+      # in both stacks) so member resolve/snapshots persist instead of failing 503.
+      DATA_COLLECTION_DATABASE_URL: postgresql://qtrade:qtrade-local-only@127.0.0.1:15438/qtrade
       MARKET_DATABASE_URL: postgresql://qtrade:qtrade-market-local-only@127.0.0.1:15439/qtrade_market
       REDIS_URL: redis://127.0.0.1:16380/0
       OBJECT_STORE_URL: http://127.0.0.1:19000
