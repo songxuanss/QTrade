@@ -1298,6 +1298,7 @@ export async function persistStrategy(input: {
   code: string;
   parameterSchema: Record<string, unknown>;
   dependencies: Record<string, string>;
+  dslSource?: string;
 }): Promise<{
   ok: boolean;
   strategyId?: string;
@@ -1332,6 +1333,9 @@ export async function persistStrategy(input: {
           code: input.code,
           parameter_schema: input.parameterSchema,
           dependencies: input.dependencies,
+          ...(input.dslSource !== undefined
+            ? { dsl_source: input.dslSource }
+            : {}),
         };
     const response = await fetch(url, {
       method: "POST",
@@ -1345,16 +1349,27 @@ export async function persistStrategy(input: {
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(20_000),
     });
-    if (!response.ok)
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      let message = "";
+      try {
+        const parsed = JSON.parse(detail);
+        if (typeof parsed?.detail === "string") message = parsed.detail;
+      } catch {
+        message = "";
+      }
       return {
         ok: false,
         error:
           response.status === 400
-            ? "策略或参数 schema 无效"
+            ? message.startsWith("strategy dsl:")
+              ? message.replace("strategy dsl: ", "公式错误：")
+              : "策略或参数 schema 无效"
             : response.status === 403
               ? "当前角色无权编辑策略"
               : "策略保存失败",
       };
+    }
     const result = await response.json();
     const saved = input.strategyId ? result : result.strategy;
     const version = input.strategyId ? result.version : result.version?.version;

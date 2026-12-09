@@ -2828,6 +2828,12 @@ main {
   color: #74b9a6;
   font: 9px var(--font-mono);
 }
+.strategy-mode-toggle {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+}
+
 .strategy-meta-form {
   display: grid;
   grid-template-columns: minmax(150px, 0.7fr) minmax(220px, 1.3fr);

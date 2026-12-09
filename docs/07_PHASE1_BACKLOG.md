@@ -13,7 +13,7 @@
 
 | 分类 | 数量 | 说明 |
 | --- | --- | --- |
-| ✅ 已交付 | 62 | 共 77 项；近期 F1/RISK-07/OPS-05/ALERT-04/STRAT-10/UI-02 解锁 |
+| ✅ 已交付 | 63 | 共 78 项；近期 F1/RISK-07/OPS-05/ALERT-04/STRAT-10/UI-02/STRAT-14 解锁 |
 | 🔧 部分交付 | 6 | 每项列出具体缺口与下一步 |
 | 📋 未实施·有计划 | 8 | 均 P1/P2，附触发条件 |
 | ⛔ 明确不做 | 1 | TRADE-10 真实券商（一期不接实盘） |
@@ -108,6 +108,7 @@
 | STRAT-11 | ✅ | Walk-forward 切分/逐窗执行（UI+测试） | — |
 | STRAT-12 | ✅ | 报告 CSV/HTML/打印 PDF（部署态按钮）；`qtrade_application/backtest_export.py` + 测试 | — |
 | STRAT-13 | 📋 | 设计要点记录（executor 任务协议、local-only placement） | P2：实施前另立 OpenSpec change；触发：回测常态化或云资源受限 |
+| STRAT-14 | ✅ | 策略公式 DSL（免代码）：解析/校验/编译为 runner 契约，DSL 原文嵌入版本 | `add-strategy-dsl`；部署态与模板订单流完全一致（25 单/0 成交/同权益） |
 
 ## Epic 6：Paper / Live 交易
 

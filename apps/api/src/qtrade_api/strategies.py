@@ -23,6 +23,10 @@ from qtrade_domain.strategies import (
     StrategyVersionApproval,
     StrategyVersionState,
 )
+from qtrade_domain.strategy_dsl import DslError
+from qtrade_domain.strategy_dsl import compile_program as dsl_compile
+from qtrade_domain.strategy_dsl import parse as dsl_parse
+from qtrade_domain.strategy_dsl import schema_for as dsl_schema
 
 
 class StrategyVersionInput(BaseModel):
@@ -43,6 +47,7 @@ class ValidateStrategySource(BaseModel):
 class StrategyInput(StrategyVersionInput):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
+    dsl_source: str | None = Field(default=None, max_length=4096)
 
 
 class LifecycleTransitionInput(BaseModel):
@@ -100,13 +105,21 @@ def strategy_router(
             WorkspaceAccess, Depends(security.workspace(Permission.STRATEGY_WRITE, mutate=True))
         ],
     ) -> dict[str, object]:
+        code, schema_json = body.code, json.dumps(body.parameter_schema)
+        if body.dsl_source is not None:
+            try:
+                program = dsl_parse(body.dsl_source)
+                code = dsl_compile(program, body.dsl_source)
+                schema_json = dsl_schema(program)
+            except DslError as error:
+                raise HTTPException(400, str(error)) from None
         try:
             strategy, version = configured().create(
                 access,
                 name=body.name,
                 description=body.description,
-                code=body.code,
-                parameter_schema_json=json.dumps(body.parameter_schema),
+                code=code,
+                parameter_schema_json=schema_json,
                 dependencies_json=json.dumps(body.dependencies),
             )
             _audit(audit, access, request, "strategy.create", strategy.strategy_id)

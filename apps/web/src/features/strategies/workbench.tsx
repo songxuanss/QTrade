@@ -110,6 +110,8 @@ export function StrategyWorkbench({
   const [name, setName] = useState(selected?.name ?? "");
   const [description, setDescription] = useState(selected?.description ?? "");
   const [code, setCode] = useState(savedCode || DEFAULT_CODE);
+  const [mode, setMode] = useState<"python" | "dsl">("python");
+  const [dslSource, setDslSource] = useState("");
   const [schemaText, setSchemaText] = useState(
     versions.at(-1)?.parameter_schema
       ? JSON.stringify(versions.at(-1)!.parameter_schema, null, 2)
@@ -285,9 +287,10 @@ export function StrategyWorkbench({
       ...(selected
         ? { strategyId: selected.strategy_id }
         : { name: name.trim(), description: description.trim() }),
-      code,
+      code: mode === "dsl" ? "# compiled from strategy DSL" : code,
       parameterSchema: schema,
       dependencies,
+      ...(mode === "dsl" ? { dslSource } : {}),
     });
     setSaving(false);
     if (!outcome.ok || !outcome.strategyId) {
@@ -367,6 +370,12 @@ export function StrategyWorkbench({
       return;
     }
     setStaticValidating(true);
+    if (mode === "dsl") {
+      setErrorMessage("");
+      setNotice("公式模式：保存时由服务端编译并校验。");
+      setStaticPassed(true);
+      return;
+    }
     const outcome = await validateStrategyCode(code, dependencies);
     setStaticValidating(false);
     if (!outcome.ok) {
@@ -553,62 +562,116 @@ export function StrategyWorkbench({
                 </label>
               </div>
             )}
-            <div className="strategy-editor-caption">
-              <span>Python 策略源码</span>
-              <span>UTF-8 · 最大 1 MB</span>
+            <div
+              className="strategy-mode-toggle"
+              role="group"
+              aria-label="策略定义方式"
+            >
+              <button
+                type="button"
+                className={
+                  mode === "python"
+                    ? "button button-primary"
+                    : "button button-secondary"
+                }
+                onClick={() => setMode("python")}
+              >
+                Python 代码
+              </button>
+              <button
+                type="button"
+                className={
+                  mode === "dsl"
+                    ? "button button-primary"
+                    : "button button-secondary"
+                }
+                onClick={() => setMode("dsl")}
+              >
+                公式（免代码）
+              </button>
             </div>
-            <div className="strategy-monaco-shell">
-              <Editor
-                height="420px"
-                language="python"
-                theme="qtrade-dark"
-                value={code}
-                onChange={(value) => {
-                  setCode(value ?? "");
-                  setValidated(false);
-                  setStaticPassed(null);
-                  setStaticDiagnostics([]);
-                }}
-                onMount={(editorInstance, monaco) => {
-                  editorRef.current = editorInstance;
-                  monacoRef.current = monaco;
-                }}
-                beforeMount={(monaco) => {
-                  registerStrategyLanguageSupport(monaco);
-                  monaco.editor.defineTheme("qtrade-dark", {
-                    base: "vs-dark",
-                    inherit: true,
-                    rules: [],
-                    colors: {
-                      "editor.background": "#10151d",
-                      "editor.foreground": "#d4dce5",
-                      "editorLineNumber.foreground": "#8193a8",
-                      "editorLineNumber.activeForeground": "#93a5b8",
-                      "editorCursor.foreground": "#7dc7b0",
-                      "editor.selectionBackground": "#285a5066",
-                      "editor.lineHighlightBackground": "#17202a",
-                    },
-                  });
-                }}
-                options={{
-                  readOnly: !canEdit || Boolean(selected?.archived),
-                  minimap: { enabled: false },
-                  fontSize: 12,
-                  lineHeight: 21,
-                  padding: { top: 14, bottom: 14 },
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  tabSize: 4,
-                  insertSpaces: true,
-                  wordWrap: "on",
-                  renderLineHighlight: "gutter",
-                  scrollbar: {
-                    verticalScrollbarSize: 8,
-                    horizontalScrollbarSize: 8,
-                  },
-                }}
-              />
-            </div>
+            {mode === "dsl" ? (
+              <>
+                <div className="strategy-editor-caption">
+                  <span>策略公式</span>
+                  <span>指标/条件/仓位规则 · 保存时编译为隔离策略</span>
+                </div>
+                <textarea
+                  className="strategy-json-editor"
+                  aria-label="策略公式源码"
+                  rows={12}
+                  spellCheck={false}
+                  value={dslSource}
+                  onChange={(event) => {
+                    setDslSource(event.target.value);
+                    setValidated(false);
+                    setStaticPassed(null);
+                  }}
+                  placeholder={
+                    "fast_ma = MA(close, 5)\nslow_ma = MA(close, 20)\nbuy when CROSS_ABOVE(fast_ma, slow_ma)\nsell when CROSS_BELOW(fast_ma, slow_ma)\nposition = 150000"
+                  }
+                />
+              </>
+            ) : (
+              <>
+                <div className="strategy-editor-caption">
+                  <span>Python 策略源码</span>
+                  <span>UTF-8 · 最大 1 MB</span>
+                </div>
+                <div className="strategy-monaco-shell">
+                  <Editor
+                    height="420px"
+                    language="python"
+                    theme="qtrade-dark"
+                    value={code}
+                    onChange={(value) => {
+                      setCode(value ?? "");
+                      setValidated(false);
+                      setStaticPassed(null);
+                      setStaticDiagnostics([]);
+                    }}
+                    onMount={(editorInstance, monaco) => {
+                      editorRef.current = editorInstance;
+                      monacoRef.current = monaco;
+                    }}
+                    beforeMount={(monaco) => {
+                      registerStrategyLanguageSupport(monaco);
+                      monaco.editor.defineTheme("qtrade-dark", {
+                        base: "vs-dark",
+                        inherit: true,
+                        rules: [],
+                        colors: {
+                          "editor.background": "#10151d",
+                          "editor.foreground": "#d4dce5",
+                          "editorLineNumber.foreground": "#8193a8",
+                          "editorLineNumber.activeForeground": "#93a5b8",
+                          "editorCursor.foreground": "#7dc7b0",
+                          "editor.selectionBackground": "#285a5066",
+                          "editor.lineHighlightBackground": "#17202a",
+                        },
+                      });
+                    }}
+                    options={{
+                      readOnly: !canEdit || Boolean(selected?.archived),
+                      minimap: { enabled: false },
+                      fontSize: 12,
+                      lineHeight: 21,
+                      padding: { top: 14, bottom: 14 },
+                      scrollBeyondLastLine: false,
+                      automaticLayout: true,
+                      tabSize: 4,
+                      insertSpaces: true,
+                      wordWrap: "on",
+                      renderLineHighlight: "gutter",
+                      scrollbar: {
+                        verticalScrollbarSize: 8,
+                        horizontalScrollbarSize: 8,
+                      },
+                    }}
+                  />
+                </div>
+              </>
+            )}
             {canEdit && !selected?.archived && (
               <div className="strategy-editor-footer">
                 <span>保存会创建新的不可变版本，已保存版本不会被覆盖。</span>
