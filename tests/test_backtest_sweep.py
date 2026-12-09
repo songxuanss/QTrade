@@ -29,9 +29,15 @@ class Harness(BacktestService):
         self._strategies = Strategies()
         self.created = []
 
-    def create(self, access, request):
+    def _shared_run_context(self, access, request):
+        return (object(), object(), object(), (), ())
+
+    def _create_from_shared(self, access, request, shared):
         self.created.append(request.parameters)
         return f"run-{len(self.created)}"
+
+    def create(self, access, request):
+        return self._create_from_shared(access, request, self._shared_run_context(access, request))
 
 
 def submission(grid):
